@@ -1,0 +1,470 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{textcomp}
+\usepackage{xcolor}
+
+\hyphenation{Montgomery Shenzhen}
+
+\begin{document}
+
+\title{Evaluating LoRA Fine-Tuning of a Vision Foundation Model for Cross-Hospital Tuberculosis Detection in Chest X-rays}
+
+\author{
+\IEEEauthorblockN{OdeDjinn Suba}
+\IEEEauthorblockA{
+\textit{Department / Institute}\\
+\textit{University of the Philippines Diliman}\\
+Quezon City, Philippines\\
+email@domain.com\\
+Student No. 2021-46315
+}
+\and
+\IEEEauthorblockN{Memeg Umamig}
+\IEEEauthorblockA{
+\textit{Department / Institute}\\
+\textit{University of the Philippines Diliman}\\
+Quezon City, Philippines\\
+email@domain.com\\
+Student No. Student-Number
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Tuberculosis (TB) screening models often lose accuracy when applied to chest X-rays from a hospital other than the one they were trained on. This study tests whether fine-tuning the self-supervised vision model DINOv2 with Low-Rank Adaptation (LoRA), while keeping its pretrained weights frozen, improves cross-hospital generalization. Using the Shenzhen and Montgomery chest X-ray datasets, DINOv2 with LoRA ranks $r = 4, 8, 16$ and a linear-probe variant ($r = 0$) were compared with fully fine-tuned ResNet-50 and DenseNet-121 in-domain and in both cross-hospital directions, with ROC-AUC as the primary metric. Every model trained on Shenzhen lost performance on Montgomery, and no model was best in both directions: DenseNet-121 was best from Shenzhen to Montgomery (AUC 0.867) and the DINOv2 linear model was best from Montgomery to Shenzhen (AUC 0.809). DINOv2 + LoRA improved significantly over ResNet-50 only when trained on Montgomery and tested on Shenzhen, did not clearly outperform DenseNet-121 in either direction, and showed no consistent effect of rank. The hypothesis is therefore only partially supported.
+\end{abstract}
+
+\begin{IEEEkeywords}
+tuberculosis, chest X-ray, DINOv2, LoRA, cross-hospital generalization, Grad-CAM
+\end{IEEEkeywords}
+
+\section{Introduction}
+TB screening models often perform well on the hospital they were trained on but drop in accuracy on images from another source. Differences in X-ray machines, patient populations, and image quality cause this~\cite{zech2018,cohen2020}. Many studies report a single-dataset score, which can overstate real-world performance. A model that holds up across sources would be more useful for screening in places with few radiologists.
+
+One potential approach to addressing this problem is to use pretrained image recognition models capable of extracting general-purpose visual representations. While conventional pretrained CNNs (such as ResNet and DenseNet) learn visual representations through supervised classification, self-supervised vision models (such as DINOv2) learn visual representations without relying on predefined labels. These representations may be more transferable across different tasks and image distributions.
+
+Additionally, to adapt a pretrained model to a specific classification task such as TB detection, fine-tuning of the model's original weights is usually done. This has the risk of the model learning features that are specific to the training source. An alternative to full fine-tuning is LoRA, which keeps the original model's weights (potentially retaining its generalizability) and introduces separate matrices to handle the adaptation.
+
+This paper proposes the combination of both these methods (DINOv2 + LoRA), with the hypothesis that freezing DINOv2's weights would retain its generalization strength, while LoRA would make it adaptable enough for the specific task of TB classification.
+
+Specifically, this study aims to:
+\begin{itemize}
+    \item Develop a TB classification model using DINOv2 with LoRA fine-tuning.
+    \item Evaluate its cross-hospital generalization performance using chest X-ray datasets from different geographical and clinical settings.
+    \item Compare its classification and generalization performance with conventional CNN transfer learning models, specifically ResNet-50 and DenseNet-121.
+    \item Investigate the effect of different levels of LoRA adaptation (including no LoRA) on classification and generalization performance.
+\end{itemize}
+
+\section{Review of Related Literature}
+Jaeger et al.~\cite{jaeger2014} introduced two publicly available chest X-ray datasets to support research in automated TB detection:
+\begin{itemize}
+    \item Shenzhen -- 662 images: 326 normal and 336 positive
+    \item Montgomery -- 138 images: 80 normal and 58 positive
+\end{itemize}
+These datasets are from different locations with different equipment and image resolutions and therefore provide a good basis to test the cross-hospital generalization performance of TB detection models.
+
+Oquab et al.~\cite{oquab2023} introduced DINOv2 and showed that its representations perform well across different domains even when the pretrained backbone remains frozen. This supports this study's goal of creating a model that learns the general characteristics of TB from X-ray images, so that it may be effective even in hospitals that lack sufficient image datasets to create a TB-detection model.
+
+Additionally, conventional transfer learning involves fine-tuning the original weights of a model to adapt it to more specific classification tasks. However, Hu et al.~\cite{hu2021} proposed LoRA (Low-Rank Adaptation), an alternative method that freezes the weights of the base model and uses separate trainable low-rank matrices for the fine-tuning.
+
+To evaluate the proposed model's generalization performance, we aim to compare it with traditional CNN transfer learning methods. Lakhani and Sundaram~\cite{lakhani2017} demonstrated the feasibility of automated TB classification using CNNs. However, their study did not directly establish whether the learned features are general enough to retain performance on other hospitals with different X-ray equipment. In this study, the established CNNs ResNet-50~\cite{he2016} and DenseNet-121~\cite{huang2017} are used as baseline models whose cross-hospital generalization performance is compared with the proposed DINOv2 + LoRA.
+
+Beyond accuracy, the regions on which a TB classifier bases its decision matter for trust. Grad-CAM~\cite{selvaraju2020} is the most widely used way to visualize this, and it has been applied to TB detection on the Shenzhen and Montgomery datasets~\cite{pasa2019,rahman2020}. However, saliency maps are known to be an unreliable proxy for a model's reasoning. They can look plausible even when the explanation is insensitive to the model's parameters~\cite{adebayo2018}, they vary in how well they localize abnormalities in chest radiographs~\cite{arun2021}, and they should not be read as proof that a model uses clinically meaningful evidence~\cite{ghassemi2021}. This caution is especially relevant for cross-hospital studies, because models are known to exploit shortcuts such as scanner-specific cues, image markers, and framing~\cite{geirhos2020}. For example, COVID-19 chest X-ray classifiers have been shown to rely on such shortcuts instead of pathology~\cite{degrave2021}. For Vision Transformers such as DINOv2, a further complication is that they can produce high-norm artifact tokens in low-information background regions~\cite{darcet2024}, which may affect visualizations built on their patch features. This study therefore uses Grad-CAM as a qualitative check on both the baseline and the proposed model, not as evidence of correctness.
+
+\section{Methodology}
+
+\subsection{Dataset Selection and Preprocessing}
+This study uses two publicly available chest X-ray datasets introduced by Jaeger et al.~\cite{jaeger2014}: Shenzhen and Montgomery. Both datasets contain normal chest radiographs and radiographs exhibiting TB (Table~\ref{tab:data}).
+
+\begin{table}[!t]
+\centering
+\caption{Number of images in the Shenzhen and Montgomery datasets.}
+\begin{tabular}{lccc}
+\hline
+\textbf{Dataset} & \textbf{Normal} & \textbf{TB-positive} & \textbf{Total} \\
+\hline
+Shenzhen   & 326 & 336 & 662 \\
+Montgomery & 80  & 58  & 138 \\
+\hline
+Total      & 406 & 394 & 800 \\
+\hline
+\end{tabular}
+\label{tab:data}
+\end{table}
+
+Since the datasets are from different locations and use different imaging equipment, they provide a good basis for evaluating the cross-hospital generalization performance of the models.
+
+For a consistent input format, the chest X-ray images are resized to $224 \times 224$ pixels and normalized.
+
+\subsection{Baseline Models: Conventional CNN Transfer Learning}
+The CNN models ResNet-50 and DenseNet-121 are used as baselines to represent full fine-tuning.
+
+For both models, the original classification layer is replaced with a new one with two outputs: Normal and TB-positive.
+
+All the model parameters and the new classification layer are made trainable, and serve as the initial weight matrix prior to training on the TB images. This represents full fine-tuning, against which the proposed DINOv2 + LoRA is compared.
+
+\subsection{Proposed DINOv2 + LoRA Model}
+DINOv2 is pretrained through self-supervised learning as a general-purpose visual feature extractor, in contrast to being optimized specifically for image-classification tasks. This leads to the hypothesis that it can be more transferable to the detection of general TB characteristics despite differences in imaging equipment, image quality, resolution, and so on.
+
+Conventional fine-tuning, which modifies the original model's weights, risks learning source-specific characteristics and compromising the model's generalizability.
+
+To address this potential limitation, we freeze the original pretrained weights of DINOv2 and fine-tune only the LoRA adapters and the new binary classification layer (Normal and TB-positive).
+
+This approach is based on the hypothesis that retaining DINOv2's original weights while restricting the training to LoRA adapters will preserve the transferability of its general visual representations and, in effect, improve cross-hospital generalization.
+
+\subsubsection{Incorporating LoRA into DINOv2}
+
+\paragraph{Self-Attention.}
+DINOv2 uses a Vision Transformer architecture~\cite{dosovitskiy2021}, which relies on self-attention mechanisms. Vision Transformers divide an input image into patches and use self-attention to model relationships between these patches. The self-attention mechanism has three components:
+\begin{itemize}
+    \item Query (Q) -- represents the information that a given patch seeks from other patches.
+    \item Key (K) -- represents the characteristics of a patch used to determine its relevance to a query.
+    \item Value (V) -- represents the information contributed by a patch when attention is applied.
+\end{itemize}
+These three components allow each patch in the image to update its feature representation relative to the other patches. For example, in TB detection, a characteristic present in one patch, paired with another characteristic present in a different patch, might be a much better indicator of TB than looking at each patch independently.
+
+For this study, LoRA is applied to the self-attention components, specifically the Q and V components. This follows the findings of Hu et al.~\cite{hu2021}, in which adapting Q and V together was identified as an effective configuration under a limited number of trainable parameters (which was purposely restricted here to potentially preserve cross-hospital generalization). Essentially, adapting Q means fine-tuning which other patches to look into when examining a specific image patch, while adapting V means fine-tuning what information should be extracted from those other patches.
+
+\paragraph{Low-Rank Adaptation.}
+Given a pretrained weight matrix $W_0 \in \mathbb{R}^{d \times k}$, the adapted weight matrix is given by
+\begin{equation}
+W' = W_0 + \frac{\alpha}{r}BA,
+\end{equation}
+where:
+\begin{itemize}
+    \item $W_0$ is the frozen pretrained weight matrix.
+    \item $W'$ is the effective adapted weight matrix.
+    \item $A \in \mathbb{R}^{r \times k}$ is a trainable matrix.
+    \item $B \in \mathbb{R}^{d \times r}$ is a trainable matrix.
+    \item $r$ is the adaptation rank.
+    \item $\alpha$ is the scaling hyperparameter.
+    \item $d$ and $k$ are the dimensions of the original weight matrix.
+\end{itemize}
+Compared with full fine-tuning, which trains all $d \times k$ parameters, LoRA only trains $r(d+k)$ parameters.
+
+In this study, we explore the performance of different adaptation ranks $r = 0$ (no LoRA), $4$, $8$, and $16$.
+
+\subsubsection{LoRA Ablation Study}
+To assess the contribution of LoRA fine-tuning to the classification and generalization performance of DINOv2, we experiment with different rank values while the original DINOv2 weights remain frozen.
+
+\paragraph{DINOv2 Linear.}
+In this configuration, we set the rank $r = 0$, which means LoRA is not used and is equivalent to training only the new classification layer (Normal and TB-positive) of DINOv2. This evaluates whether DINOv2's pretrained weights are already sufficient for TB classification without further fine-tuning.
+
+\paragraph{DINOv2 LoRA.}
+This configuration explores the use of different rank values $r = 4, 8, 16$ on the Query (Q) and Value (V) layers of DINOv2. These ranks represent varying levels of adaptation capacity, and this study aims to investigate which rank provides the best balance: specific enough to adapt to the TB-classification task, but general enough not to learn hospital-specific characteristics.
+
+\subsection{Training Procedure}
+All models (ResNet-50, DenseNet-121, and DINOv2 + LoRA) are trained through the general ANN procedure: forward propagation, loss calculation, backpropagation, and parameter updates.
+\begin{itemize}
+    \item \textbf{Forward propagation:} the input images are passed through the model to obtain the predicted class probabilities.
+    \item \textbf{Loss calculation:} Weighted cross-entropy is used, which weights the loss contribution of each class based on its frequency in the training set. This accounts for any class imbalance.
+    \item \textbf{Backpropagation:} the gradients of the loss function with respect to the weights are calculated using the chain rule of differentiation.
+    \item \textbf{Weight updates:} AdamW~\cite{loshchilov2019} is used, which includes adaptive learning rates for each of the weights and uses weight decay to reduce overfitting.
+\end{itemize}
+With a train-validation split of 80:20, the training iterations are done with a batch size of 32 for 30 epochs, with early stopping when there is no improvement in 7 consecutive epochs.
+
+\subsection{Testing and Evaluation}
+The models are evaluated using the following metrics: ROC-AUC (primary metric), sensitivity, specificity, and F1 score. Bootstrap resampling of the test set is performed over 2{,}000 iterations to estimate 95\% confidence intervals for the reported evaluations.
+
+\subsubsection{In-Domain (Within-Hospital)}
+Each model is evaluated using stratified five-fold cross-validation within each source: Shenzhen and Montgomery. This provides the classification performance of each model when the training and testing data come from the same source.
+
+\subsubsection{Cross-Hospital}
+Two directions are evaluated:
+\begin{itemize}
+    \item Train on Shenzhen, then test on Montgomery.
+    \item Train on Montgomery, then test on Shenzhen.
+\end{itemize}
+This investigates the main goal of this study: whether cross-hospital generalization is achieved using the proposed model.
+
+\subsubsection{Generalization Gap}
+The generalization gap is computed as
+\begin{equation}
+G = \mathrm{AUC}_{\text{in-domain}} - \mathrm{AUC}_{\text{cross-hospital}}.
+\end{equation}
+A smaller generalization gap may indicate better generalization performance. Together with a high cross-hospital AUC, it would indicate that the classifier is effective in both TB classification and cross-hospital generalization.
+
+\subsection{Grad-CAM Visualization}
+To examine which image regions contribute to the TB predictions, Grad-CAM~\cite{selvaraju2020} is applied to ResNet-50 and to DINOv2 + LoRA ($r = 8$). For the TB class $c$ with score $y^c$ and a chosen layer with feature maps $A^k$, the importance weight of each feature map is the spatially averaged gradient
+\begin{equation}
+\alpha_k^c = \frac{1}{Z}\sum_{i}\sum_{j}\frac{\partial y^c}{\partial A^k_{ij}},
+\end{equation}
+and the heatmap is $L^c = \mathrm{ReLU}\left(\sum_k \alpha_k^c A^k\right)$, which keeps only the regions that increase the TB score. The heatmap is upsampled to the input size, scaled to $[0, 1]$ separately for each image, and overlaid on the X-ray. For ResNet-50, the target layer is the last convolutional block, which gives a $7 \times 7$ grid at a $224 \times 224$ input. For DINOv2, the patch tokens of the last transformer block are reshaped into a $16 \times 16$ grid (patch size 14), following common practice for applying Grad-CAM to Vision Transformers~\cite{gildenblat2021}. Because each map is scaled per image, color shows relative importance within one image and cannot be compared in absolute terms across images or models.
+% TODO: confirm the target layers (ResNet-50 layer4 / DINOv2 last block), the number of registers/CLS handling, and how the six example images were selected.
+
+\section{Results and Discussion}
+This section reports the performance of the six models: ResNet-50, DenseNet-121, DINOv2 Linear ($r = 0$), and DINOv2 with LoRA at $r = 4$, $8$, and $16$. It covers in-domain and cross-hospital performance, the generalization gap, the LoRA ablation, and the Grad-CAM analysis, and then discusses the findings and their limitations. ROC-AUC is the primary metric.
+
+Each cross-hospital configuration was trained with three random seeds (0, 1, and 2), and the reported value is the mean over seeds. In-domain results come from one seed (seed 0) of stratified five-fold cross-validation, with predictions pooled over the five test folds. The 95\% confidence intervals, shown in brackets, are percentile bootstrap intervals over the test images (2{,}000 resamples, stratified by class). Sensitivity, specificity, and F1 are computed at a decision threshold selected on the 20\% validation split of the training source (maximizing Youden's J) and applied unchanged to the test source, so no test images were used to choose a threshold. Differences from ResNet-50 were tested with paired bootstrap resamples, and the reported $p$-values are Holm-corrected within each protocol. Because these $p$-values reflect sampling of the test images only and not variation due to training, they should be read as exploratory.
+
+\subsection{In-Domain Performance}
+Table~\ref{tab:indomain} shows the in-domain AUC. On Shenzhen, all models performed well (AUC 0.885 to 0.948). DenseNet-121 was highest (0.948), followed by ResNet-50 (0.937) and the LoRA models (0.918 to 0.927). The DINOv2 Linear model, which trains only the classification layer, was lowest (0.885), indicating that adapting the backbone improves within-hospital performance when enough training data are available.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{In-domain ROC-AUC (stratified five-fold cross-validation, one seed; 95\% bootstrap CI in brackets). Best value per column in bold.}
+\begin{tabular}{lcc}
+\hline
+\textbf{Model} & \textbf{Shenzhen ($n = 662$)} & \textbf{Montgomery ($n = 138$)} \\
+\hline
+ResNet-50             & 0.937 [0.918--0.954]          & 0.766 [0.677--0.849] \\
+DenseNet-121          & \textbf{0.948 [0.932--0.963]} & \textbf{0.844 [0.772--0.905]} \\
+DINOv2 Linear ($r = 0$) & 0.885 [0.858--0.909]        & 0.609 [0.512--0.700] \\
+DINOv2 LoRA ($r = 4$)   & 0.918 [0.895--0.937]        & 0.759 [0.676--0.833] \\
+DINOv2 LoRA ($r = 8$)   & 0.927 [0.906--0.946]        & 0.791 [0.714--0.859] \\
+DINOv2 LoRA ($r = 16$)  & 0.925 [0.905--0.943]        & 0.675 [0.584--0.760] \\
+\hline
+\end{tabular}
+\label{tab:indomain}
+\end{table*}
+
+Performance on Montgomery, which has only 138 images, was lower and the intervals were wider (AUC 0.609 to 0.844). DenseNet-121 was again highest (0.844), followed by LoRA $r = 8$ (0.791), ResNet-50 (0.766), and LoRA $r = 4$ (0.759). The DINOv2 Linear model (0.609) and LoRA $r = 16$ (0.675) were lowest. Because the test set is small, many of these differences fall within overlapping confidence intervals.
+
+\subsection{Cross-Hospital Performance (AUC)}
+Performance dropped for most models when they were tested on the other hospital (Tables~\ref{tab:s2m} and~\ref{tab:m2s} give the full metrics for each direction). No single model was best in both directions. DenseNet-121 achieved the highest AUC when trained on Shenzhen and tested on Montgomery (0.867), whereas the DINOv2 Linear model achieved the highest AUC when trained on Montgomery and tested on Shenzhen (0.809). When trained on Montgomery, all DINOv2 + LoRA models fell between these results and the ResNet-50 baseline. When trained on Shenzhen, only LoRA $r = 8$ did; LoRA $r = 4$ and $r = 16$ were on par with ResNet-50.
+
+The paired comparisons against ResNet-50 (Table~\ref{tab:diff}) show that the direction matters. When trained on Montgomery and tested on Shenzhen, DenseNet-121, the DINOv2 Linear model, LoRA $r = 4$, and LoRA $r = 16$ each improved the AUC over ResNet-50 ($\Delta$AUC $= +0.044$ to $+0.144$), and these improvements remained significant after Holm correction (adjusted $p = 0.005$ to $0.028$). The improvement for LoRA $r = 8$ ($+0.039$) was borderline after correction ($p = 0.072$). When trained on Shenzhen and tested on Montgomery, no model differed significantly from ResNet-50 (all adjusted $p \ge 0.225$). The evidence for improved cross-hospital performance is therefore limited to the Montgomery $\rightarrow$ Shenzhen direction, and it is not specific to LoRA, since DenseNet-121 and the DINOv2 Linear model improved as well.
+
+Paired tests were run against ResNet-50 only. DenseNet-121 had a numerically higher AUC than every LoRA model when tested on Montgomery, and higher than LoRA $r = 4$ and $r = 8$ when tested on Shenzhen, although the confidence intervals overlap and these differences were not formally tested.
+
+\subsubsection{Shenzhen to Montgomery}
+When trained on Shenzhen and tested on Montgomery (Table~\ref{tab:s2m}), DenseNet-121 reached the highest AUC (0.867, 95\% CI 0.812--0.915), with a sensitivity of 0.810 and a specificity of 0.717. DINOv2 + LoRA $r = 8$ followed (0.846, 0.777--0.907) with the same sensitivity (0.810) but a lower specificity (0.629). ResNet-50 (0.817), LoRA $r = 4$ (0.815), LoRA $r = 16$ (0.805), and the DINOv2 Linear model (0.756) were lower. The intervals of all models overlap substantially because the Montgomery test set is small (138 images, 58 with TB), and none of the models differed significantly from ResNet-50 (Table~\ref{tab:diff}).
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Train on Shenzhen, test on Montgomery (138 images, 58 TB). Mean over three seeds; 95\% bootstrap CI in brackets. Best value per column in bold.}
+\begin{tabular}{lcccc}
+\hline
+\textbf{Model} & \textbf{AUC} & \textbf{Sensitivity} & \textbf{Specificity} & \textbf{F1} \\
+\hline
+ResNet-50               & 0.817 [0.751--0.878]          & 0.747 [0.678--0.816]          & 0.517 [0.467--0.567]          & 0.618 [0.565--0.670] \\
+DenseNet-121            & \textbf{0.867 [0.812--0.915]} & \textbf{0.810 [0.736--0.874]} & 0.717 [0.650--0.779]          & \textbf{0.738 [0.686--0.786]} \\
+DINOv2 Linear ($r = 0$) & 0.756 [0.670--0.833]          & 0.454 [0.339--0.575]          & \textbf{0.912 [0.850--0.963]} & 0.577 [0.458--0.685] \\
+DINOv2 LoRA ($r = 4$)   & 0.815 [0.743--0.881]          & 0.701 [0.598--0.799]          & 0.779 [0.708--0.842]          & 0.701 [0.620--0.769] \\
+DINOv2 LoRA ($r = 8$)   & 0.846 [0.777--0.907]          & \textbf{0.810 [0.730--0.879]} & 0.629 [0.554--0.700]          & 0.701 [0.642--0.755] \\
+DINOv2 LoRA ($r = 16$)  & 0.805 [0.732--0.872]          & 0.764 [0.684--0.833]          & 0.537 [0.467--0.604]          & 0.630 [0.570--0.682] \\
+\hline
+\end{tabular}
+\label{tab:s2m}
+\end{table*}
+
+The operating points differed widely at the threshold chosen on Shenzhen. The DINOv2 Linear model had the highest specificity (0.912) but the lowest sensitivity (0.454), which means it missed more than half of the TB cases in Montgomery at that threshold.
+
+\subsubsection{Montgomery to Shenzhen}
+When trained on Montgomery and tested on Shenzhen (Table~\ref{tab:m2s}), the DINOv2 Linear model achieved the highest AUC (0.809, 95\% CI 0.781--0.835) with a sensitivity of 0.812. It was followed by LoRA $r = 16$ (0.741), DenseNet-121 (0.732), LoRA $r = 4$ (0.710), LoRA $r = 8$ (0.704), and ResNet-50 (0.665). The larger Shenzhen test set (662 images, 336 with TB) produced narrower intervals, so the ordering is more reliable than in the opposite direction: the interval of the DINOv2 Linear model does not overlap with that of any other model, and ResNet-50 had the lowest AUC.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Train on Montgomery, test on Shenzhen (662 images, 336 TB). Mean over three seeds; 95\% bootstrap CI in brackets. Best value per column in bold.}
+\begin{tabular}{lcccc}
+\hline
+\textbf{Model} & \textbf{AUC} & \textbf{Sensitivity} & \textbf{Specificity} & \textbf{F1} \\
+\hline
+ResNet-50               & 0.665 [0.631--0.697]          & 0.838 [0.812--0.861]          & 0.237 [0.214--0.260]          & 0.650 [0.634--0.666] \\
+DenseNet-121            & 0.732 [0.700--0.763]          & 0.678 [0.650--0.704]          & 0.544 [0.523--0.564]          & 0.615 [0.587--0.640] \\
+DINOv2 Linear ($r = 0$) & \textbf{0.809 [0.781--0.835]} & 0.812 [0.793--0.834]          & 0.440 [0.416--0.463]          & 0.681 [0.663--0.699] \\
+DINOv2 LoRA ($r = 4$)   & 0.710 [0.677--0.742]          & \textbf{0.912 [0.892--0.930]} & 0.266 [0.238--0.293]          & 0.699 [0.686--0.712] \\
+DINOv2 LoRA ($r = 8$)   & 0.704 [0.675--0.730]          & 0.852 [0.830--0.874]          & 0.379 [0.358--0.401]          & \textbf{0.700 [0.686--0.715]} \\
+DINOv2 LoRA ($r = 16$)  & 0.741 [0.716--0.767]          & 0.513 [0.486--0.540]          & \textbf{0.836 [0.813--0.859]} & 0.540 [0.513--0.566] \\
+\hline
+\end{tabular}
+\label{tab:m2s}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Cross-hospital AUC difference from ResNet-50 (paired bootstrap; positive values mean higher AUC than ResNet-50). Holm-adjusted $p$-values are corrected within each direction (five comparisons). $^*$ $p < 0.05$ after correction.}
+\begin{tabular}{llcc}
+\hline
+\textbf{Direction} & \textbf{Model} & \textbf{$\Delta$AUC [95\% CI]} & \textbf{Holm $p$} \\
+\hline
+Montgomery $\rightarrow$ Shenzhen & DenseNet-121          & $+0.067$ [0.038, 0.097]   & 0.005$^*$ \\
+                                  & DINOv2 Linear ($r = 0$) & $+0.144$ [0.106, 0.183] & 0.005$^*$ \\
+                                  & DINOv2 LoRA ($r = 4$)   & $+0.044$ [0.009, 0.079] & 0.028$^*$ \\
+                                  & DINOv2 LoRA ($r = 8$)   & $+0.039$ [0.007, 0.072] & 0.072 \\
+                                  & DINOv2 LoRA ($r = 16$)  & $+0.076$ [0.045, 0.110] & 0.005$^*$ \\
+\hline
+Shenzhen $\rightarrow$ Montgomery & DenseNet-121          & $+0.049$ [0.001, 0.100]   & 0.225 \\
+                                  & DINOv2 Linear ($r = 0$) & $-0.062$ [$-0.146$, 0.019] & 0.532 \\
+                                  & DINOv2 LoRA ($r = 4$)   & $-0.003$ [$-0.070$, 0.061] & 1.000 \\
+                                  & DINOv2 LoRA ($r = 8$)   & $+0.029$ [$-0.034$, 0.088] & 1.000 \\
+                                  & DINOv2 LoRA ($r = 16$)  & $-0.013$ [$-0.076$, 0.047] & 1.000 \\
+\hline
+\end{tabular}
+\label{tab:diff}
+\end{table*}
+
+In this direction, the model with the least adaptation (a frozen backbone with a linear layer) generalized best. This is consistent with the idea that restricting adaptation preserves transferable features when training data are scarce: only 138 Montgomery images were available, of which about 110 were used for training after the validation split. The thresholds again transferred poorly. ResNet-50 and LoRA $r = 4$ detected most TB cases (sensitivity 0.838 and 0.912) but had specificities of only 0.237 and 0.266, whereas LoRA $r = 16$ showed the opposite pattern (sensitivity 0.513, specificity 0.836).
+
+\subsection{Generalization Gap}
+Table~\ref{tab:gap} reports the generalization gap, $G = \mathrm{AUC}_{\text{in-domain}} - \mathrm{AUC}_{\text{cross-hospital}}$. For models trained on Shenzhen, LoRA $r = 8$ (0.081) and DenseNet-121 (0.082) had the smallest gaps, compared with 0.119 for ResNet-50, 0.120 for LoRA $r = 16$, and 0.129 for the DINOv2 Linear model. However, the intervals overlap heavily, so the differences between models are not conclusive. The gaps for all models in this direction were significantly greater than zero (the intervals exclude zero), so every model lost performance on the new hospital.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Generalization gap (in-domain AUC minus cross-hospital AUC; mean and 95\% bootstrap CI). Smaller values indicate a smaller drop.}
+\begin{tabular}{lcc}
+\hline
+\textbf{Model} & \textbf{Trained on Shenzhen} & \textbf{Trained on Montgomery} \\
+\hline
+ResNet-50               & 0.119 [0.058, 0.188] & 0.100 [0.005, 0.190] \\
+DenseNet-121            & 0.082 [0.031, 0.138] & 0.111 [0.034, 0.181] \\
+DINOv2 Linear ($r = 0$) & 0.129 [0.048, 0.216] & $-0.202$ [$-0.305$, $-0.105$] \\
+DINOv2 LoRA ($r = 4$)   & 0.103 [0.035, 0.179] & 0.048 [$-0.040$, 0.128] \\
+DINOv2 LoRA ($r = 8$)   & 0.081 [0.018, 0.152] & 0.087 [0.002, 0.159] \\
+DINOv2 LoRA ($r = 16$)  & 0.120 [0.051, 0.194] & $-0.066$ [$-0.164$, 0.024] \\
+\hline
+\end{tabular}
+\label{tab:gap}
+\end{table*}
+
+Gap values are bootstrap means and may differ from the difference of the rounded AUCs in Tables~\ref{tab:indomain}, \ref{tab:s2m}, and~\ref{tab:m2s} by up to 0.002.
+
+For models trained on Montgomery, the gap was less informative. The DINOv2 Linear model ($-0.202$) and LoRA $r = 16$ ($-0.066$) had negative gaps, meaning that their in-domain AUC on the small Montgomery set was lower than their AUC on Shenzhen. This reflects the poor and unstable in-domain performance of models trained on about 110 images and the different difficulty of the two test sets, not better generalization than in-domain performance. The gap should therefore be interpreted together with the cross-hospital AUC itself.
+
+\subsection{LoRA Ablation Study}
+Table~\ref{tab:ablation} compares the DINOv2 Linear model ($r = 0$) with LoRA at ranks 4, 8, and 16. In-domain performance on Shenzhen increased when LoRA was added (0.885 for the linear model versus 0.918 to 0.927), showing that adapting the attention layers helps when enough training data are available.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{LoRA ablation: trainable parameters (including the classification layer) and AUC for each rank. The frozen DINOv2 backbone has about 86.6 million parameters. Best value per column in bold.}
+\begin{tabular}{lccccc}
+\hline
+\textbf{Configuration} & \shortstack{\textbf{Trainable}\\\textbf{parameters}} & \shortstack{\textbf{In-domain}\\\textbf{Shenzhen}} & \shortstack{\textbf{In-domain}\\\textbf{Montgomery}} & \shortstack{\textbf{Shenzhen $\rightarrow$}\\\textbf{Montgomery}} & \shortstack{\textbf{Montgomery $\rightarrow$}\\\textbf{Shenzhen}} \\
+\hline
+Linear ($r = 0$) & $\approx 3$ K    & 0.885          & 0.609          & 0.756          & \textbf{0.809} \\
+LoRA $r = 4$     & $\approx 0.15$ M & 0.918          & 0.759          & 0.815          & 0.710 \\
+LoRA $r = 8$     & $\approx 0.30$ M & \textbf{0.927} & \textbf{0.791} & \textbf{0.846} & 0.704 \\
+LoRA $r = 16$    & $\approx 0.59$ M & 0.925          & 0.675          & 0.805          & 0.741 \\
+\hline
+\end{tabular}
+\label{tab:ablation}
+\end{table*}
+
+There was no consistent relationship between rank and cross-hospital AUC. LoRA $r = 8$ was the best LoRA rank when tested on Montgomery (0.846), but it was the lowest LoRA model when tested on Shenzhen (0.704), where $r = 16$ was best (0.741). The linear model, which has the fewest trainable parameters, was the best model when trained on Montgomery and tested on Shenzhen, but the weakest DINOv2 variant in the opposite direction (0.756). This suggests a trade-off between adaptation capacity and robustness that depends on the amount of training data, rather than a single optimal rank. The differences between ranks are small relative to the overlapping confidence intervals, so no specific rank can be recommended from these data.
+
+\subsection{Explainability (Grad-CAM)}
+Grad-CAM heatmaps were generated for ResNet-50 and DINOv2 + LoRA ($r = 8$), both trained on Shenzhen, on the same six Montgomery images (three TB, three normal) that neither model saw during training. Fig.~\ref{fig:gradcam_dino} shows the DINOv2 + LoRA maps and Fig.~\ref{fig:gradcam_resnet} shows the ResNet-50 maps. Grad-CAM highlights the regions that increased a model's TB score. It is a qualitative aid and does not show that the model relies on the same evidence as a radiologist~\cite{adebayo2018,arun2021,ghassemi2021}. No lesion-level annotations were used, so the highlighted regions could not be checked against the actual location of disease.
+% TODO: confirm that both figures were produced from the Shenzhen-trained models (same seed)
+% tested on Montgomery images, and state how the six images were chosen (random or first per class).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{gradcam_dinov2_lora_r8.png}
+\caption{Grad-CAM heatmaps for DINOv2 + LoRA ($r = 8$) (decision threshold 0.68). Top row: input chest X-rays with true label; bottom row: Grad-CAM overlay, with the predicted TB probability $P(\mathrm{TB})$ and resulting class shown above each overlay. Three TB cases ($P(\mathrm{TB}) = 0.80, 0.74, 0.82$) and three normal cases ($P(\mathrm{TB}) = 0.26, 0.02, 0.09$) are shown. All six are classified correctly.}
+\label{fig:gradcam_dino}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{gradcam_resnet50.png}
+\caption{Grad-CAM heatmaps for ResNet-50 (decision threshold 0.02) on the same six images as Fig.~\ref{fig:gradcam_dino}. Three TB cases ($P(\mathrm{TB}) = 0.55, 0.81, 0.24$) are classified correctly, but all three normal cases ($P(\mathrm{TB}) = 0.27, 0.89, 0.25$) are classified as TB at this threshold.}
+\label{fig:gradcam_resnet}
+\end{figure*}
+
+\paragraph{DINOv2 + LoRA ($r = 8$).} All six examples were classified correctly at the threshold of 0.68, and the predicted probabilities separate the classes cleanly (0.74 to 0.82 for TB, 0.02 to 0.26 for normal). For the three TB cases, the strongest activations lie mainly over the central and upper lung fields and the hilar region, which are plausible areas of interest for TB. However, the maps are fragmented into many small foci, and the attention is not confined to the lungs. Several maps show high intensity at the image corners and edges, including the area of the ``PA ERECT'' marker in the upper right and the black border of the image. This is most evident in the fifth example (a normal image), where the strongest response is along the left image border rather than over the lung fields. The normal example with $P(\mathrm{TB}) = 0.26$ also shows a strong central (mediastinal and hilar) response despite being classified correctly as normal.
+
+\paragraph{ResNet-50.} At its threshold of 0.02, ResNet-50 classified all six images as TB, so the three TB cases were detected but the three normal cases were false positives. The probabilities also overlap between the classes: the normal image with $P(\mathrm{TB}) = 0.89$ scored higher than all three TB images, and the TB image with $P(\mathrm{TB}) = 0.24$ scored lower than all three normal images. Only 4 of the 9 TB--normal pairs in this sample are ranked correctly, compared with all 9 for DINOv2 + LoRA. This is a small hand-sized sample and does not contradict the AUC of 0.817 over the full Montgomery set (Table~\ref{tab:s2m}), but it illustrates the low specificity of ResNet-50 at the transferred threshold (0.517, Table~\ref{tab:s2m}). In contrast to DINOv2, the ResNet-50 maps are smooth and compact, with usually one dominant region inside a single lung field or over the central chest, and they show little activation on the image border or the marker, except for the sixth example, where the response extends to the top-left corner near the ``R'' marker and the bottom edge. The maps for the false-positive normal images (fourth to sixth) are as intense and as large as those for the correctly detected TB images, so the heatmap by itself does not indicate whether the prediction is correct.
+
+\paragraph{Comparison.} Two observations stand out. First, the two models differ in how they spread their evidence: ResNet-50 concentrates on one region, while DINOv2 + LoRA distributes it over several regions of both lungs, which is closer to the bilateral distribution that TB can show but also includes non-anatomical areas. Part of this difference is likely architectural, since the final ResNet-50 feature map is only $7 \times 7$ while the DINOv2 token grid is $16 \times 16$, so the ResNet-50 maps are necessarily coarser and smoother. The border and marker responses of DINOv2 may also relate to high-norm artifact tokens that Vision Transformers place in low-information background regions~\cite{darcet2024}, although this was not tested here. Second, neither set of maps rules out shortcut learning~\cite{geirhos2020,degrave2021}. Image framing and markers differ between hospitals, so the border and corner activations of DINOv2 + LoRA in particular cannot be dismissed as harmless. The much more transferable threshold of DINOv2 + LoRA in these examples (0.68 selected on Shenzhen, with correct classification of all six Montgomery images) versus ResNet-50 (0.02) is consistent with the threshold-transfer problem discussed below, but six images are not enough to conclude that DINOv2 + LoRA relies on better evidence. The figures also contain no DINOv2 misclassifications, so they do not show how that model fails.
+
+\subsection{Discussion}
+The study hypothesized that freezing DINOv2 and training only LoRA adapters would preserve general-purpose features and improve cross-hospital generalization. The results support this only partially. LoRA models improved on ResNet-50 in one direction (Montgomery $\rightarrow$ Shenzhen) but not in the other, and they did not outperform DenseNet-121, a conventionally fine-tuned CNN, in either direction. The improvement was also not specific to LoRA, since DenseNet-121 and the DINOv2 Linear model gained over ResNet-50 in the same direction. Every model trained on Shenzhen lost performance on Montgomery, which indicates that single-dataset evaluation can overstate real-world performance; the Montgomery-trained comparison was too noisy to show the same loss reliably.
+
+The direction-dependent results are probably linked to the size of the training set. Models trained on Shenzhen had about 530 training images, while models trained on Montgomery had about 110. With very few images, the frozen features of the self-supervised model were more useful than adapting the weights, whereas with more data the adapted models, including the fully fine-tuned DenseNet-121, were competitive or better. This explanation was not tested directly (for example, by varying the training set size), so it should be treated as a hypothesis.
+
+A second finding concerns decision thresholds. A threshold chosen on the validation split of the training hospital did not transfer to the other hospital: sensitivity and specificity changed substantially between models and directions (for example, ResNet-50 reached a sensitivity of 0.838 but a specificity of 0.237 on Shenzhen). For models trained on Montgomery, the threshold was selected on only about 28 validation images, which makes it unstable. The Grad-CAM examples show the same problem: the thresholds selected on Shenzhen were 0.68 for DINOv2 + LoRA ($r = 8$) but only 0.02 for ResNet-50, and the latter labeled all six Montgomery examples as TB (Fig.~\ref{fig:gradcam_resnet}). For this reason, AUC was used as the primary metric, and any real use of such a model would need a threshold calibrated on local data.
+
+\subsection{Limitations}
+Only two public datasets were used, and Montgomery contains just 138 images, so the test intervals are wide and the Montgomery-trained models are noisy. Cross-hospital results used three seeds and in-domain results one seed, so small differences between models (about 0.03 AUC or less) should not be over-interpreted. The $p$-values reflect sampling of the test images only, and paired tests against DenseNet-121 were not performed. The differences between the two hospitals involve equipment, patient population, labeling practice, and disease prevalence together, and this study cannot separate them. Images were resized to $224 \times 224$ pixels, which may remove fine detail. The datasets are research collections and are not representative of a clinical screening population, so the results describe relative model behavior and should not be taken as clinical performance. The Grad-CAM analysis is qualitative, uses only six images per model, and was not compared against radiologist annotations, so it cannot establish what evidence the models use~\cite{adebayo2018,arun2021}.
+
+\section{Conclusions}
+This study examined whether fine-tuning DINOv2 with LoRA improves the cross-hospital generalization of TB detection in chest X-rays, compared with fully fine-tuned ResNet-50 and DenseNet-121, using the Shenzhen and Montgomery datasets. The main findings are:
+\begin{enumerate}
+    \item Every model trained on Shenzhen lost performance on Montgomery, so evaluation on an independent source is necessary; the Montgomery-trained comparison was too noisy to confirm the same loss.
+    \item No model was best in both directions. DenseNet-121 was best from Shenzhen to Montgomery (AUC 0.867), and the DINOv2 Linear model was best from Montgomery to Shenzhen (AUC 0.809).
+    \item DINOv2 + LoRA improved significantly over ResNet-50 only when trained on Montgomery and tested on Shenzhen (ranks 4 and 16 after correction; rank 8 was borderline). It did not clearly outperform DenseNet-121 in either direction.
+    \item The LoRA rank had no consistent effect. The model with the least adaptation (the linear probe) generalized best when training data were smallest, which suggests a trade-off between adaptation capacity and robustness.
+    \item Decision thresholds selected at the training hospital did not transfer to the other hospital.
+\end{enumerate}
+The hypothesis that DINOv2 + LoRA improves cross-hospital generalization is therefore only partially supported and cannot be stated as a general improvement. A strong conventional CNN such as DenseNet-121 remains a competitive baseline.
+
+Future work should include additional hospitals with leave-one-site-out testing, larger training sets and varying training set sizes to test the data-scarcity explanation, chest X-ray--pretrained backbones such as RAD-DINO~\cite{perezgarcia2025}, lung-region cropping or masking (the Montgomery dataset includes manual lung masks, which would also allow measuring the fraction of Grad-CAM intensity that falls inside the lungs), tests with markers and borders removed to check for shortcut cues, DINOv2 variants with registers~\cite{darcet2024}, more seeds with paired tests against every baseline, and threshold recalibration on a small labeled sample from the target hospital. These results come from two public research datasets and are not intended for clinical use.
+
+\begin{thebibliography}{99}
+\bibitem{zech2018}
+J.~R.~Zech, M.~A.~Badgeley, M.~Liu, A.~B.~Costa, J.~J.~Titano, and E.~K.~Oermann, ``Variable generalization performance of a deep learning model to detect pneumonia in chest radiographs: A cross-sectional study,'' \emph{PLOS Medicine}, vol.~15, no.~11, p.~e1002683, 2018.
+
+\bibitem{cohen2020}
+J.~P.~Cohen, M.~Hashir, R.~Brooks, and H.~Bertrand, ``On the limits of cross-domain generalization in automated X-ray prediction,'' in \emph{Proc. Medical Imaging with Deep Learning (MIDL)}, PMLR vol.~121, 2020, pp.~136--155.
+
+\bibitem{jaeger2014}
+S.~Jaeger, S.~Candemir, S.~Antani, Y.-X.~J.~W{\'a}ng, P.-X.~Lu, and G.~Thoma, ``Two public chest X-ray datasets for computer-aided screening of pulmonary diseases,'' \emph{Quantitative Imaging in Medicine and Surgery}, vol.~4, no.~6, pp.~475--477, 2014.
+
+\bibitem{oquab2023}
+M.~Oquab \emph{et al.}, ``DINOv2: Learning robust visual features without supervision,'' \emph{arXiv preprint arXiv:2304.07193}, 2023.
+
+\bibitem{hu2021}
+E.~J.~Hu \emph{et al.}, ``LoRA: Low-rank adaptation of large language models,'' \emph{arXiv preprint arXiv:2106.09685}, 2021.
+
+\bibitem{lakhani2017}
+P.~Lakhani and B.~Sundaram, ``Deep learning at chest radiography: Automated classification of pulmonary tuberculosis by using convolutional neural networks,'' \emph{Radiology}, vol.~284, no.~2, pp.~574--582, 2017.
+
+\bibitem{he2016}
+K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2016, pp.~770--778.
+
+\bibitem{huang2017}
+G.~Huang, Z.~Liu, L.~van~der~Maaten, and K.~Q.~Weinberger, ``Densely connected convolutional networks,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2017, pp.~4700--4708.
+
+\bibitem{selvaraju2020}
+R.~R.~Selvaraju, M.~Cogswell, A.~Das, R.~Vedantam, D.~Parikh, and D.~Batra, ``Grad-CAM: Visual explanations from deep networks via gradient-based localization,'' \emph{International Journal of Computer Vision}, vol.~128, no.~2, pp.~336--359, 2020.
+
+\bibitem{pasa2019}
+F.~Pasa, V.~Golkov, F.~Pfeiffer, D.~Cremers, and D.~Pfeiffer, ``Efficient deep network architectures for fast chest X-ray tuberculosis screening and visualization,'' \emph{Scientific Reports}, vol.~9, p.~6268, 2019.
+
+\bibitem{rahman2020}
+T.~Rahman \emph{et al.}, ``Reliable tuberculosis detection using chest X-ray with deep learning, segmentation and visualization,'' \emph{IEEE Access}, vol.~8, pp.~191586--191601, 2020.
+
+\bibitem{adebayo2018}
+J.~Adebayo, J.~Gilmer, M.~Muelly, I.~Goodfellow, M.~Hardt, and B.~Kim, ``Sanity checks for saliency maps,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~31, 2018.
+
+\bibitem{arun2021}
+N.~Arun \emph{et al.}, ``Assessing the trustworthiness of saliency maps for localizing abnormalities in medical imaging,'' \emph{Radiology: Artificial Intelligence}, vol.~3, no.~6, p.~e200267, 2021.
+
+\bibitem{ghassemi2021}
+M.~Ghassemi, L.~Oakden-Rayner, and A.~L.~Beam, ``The false hope of current approaches to explainable artificial intelligence in health care,'' \emph{The Lancet Digital Health}, vol.~3, no.~11, pp.~e745--e750, 2021.
+
+\bibitem{geirhos2020}
+R.~Geirhos \emph{et al.}, ``Shortcut learning in deep neural networks,'' \emph{Nature Machine Intelligence}, vol.~2, pp.~665--673, 2020.
+
+\bibitem{degrave2021}
+A.~J.~DeGrave, J.~D.~Janizek, and S.-I.~Lee, ``AI for radiographic COVID-19 detection selects shortcuts over signal,'' \emph{Nature Machine Intelligence}, vol.~3, pp.~610--619, 2021.
+
+\bibitem{darcet2024}
+T.~Darcet, M.~Oquab, J.~Mairal, and P.~Bojanowski, ``Vision transformers need registers,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2024.
+
+\bibitem{dosovitskiy2021}
+A.~Dosovitskiy \emph{et al.}, ``An image is worth 16x16 words: Transformers for image recognition at scale,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2021.
+
+\bibitem{loshchilov2019}
+I.~Loshchilov and F.~Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2019.
+
+\bibitem{gildenblat2021}
+J.~Gildenblat and contributors, ``PyTorch library for CAM methods,'' GitHub repository, 2021. [Online]. Available: https://github.com/jacobgil/pytorch-grad-cam
+
+\bibitem{perezgarcia2025}
+F.~P{\'e}rez-Garc{\'\i}a \emph{et al.}, ``Exploring scalable medical image encoders beyond text supervision,'' \emph{Nature Machine Intelligence}, vol.~7, pp.~119--130, 2025.
+
+\end{thebibliography}
+
+\end{document}
