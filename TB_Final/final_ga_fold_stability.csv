@@ -1,0 +1,13 @@
+tag,train_source,seed,n_comparisons,mean_jaccard
+nb_ga,montgomery,0,10,0.2754635460969705
+nb_ga,montgomery,1,10,0.31603991654966174
+nb_ga,montgomery,2,10,0.3324565911770649
+nb_ga,shenzhen,0,10,0.3888264111090198
+nb_ga,shenzhen,1,10,0.4622417451829216
+nb_ga,shenzhen,2,10,0.4116993075574311
+svm_ga,montgomery,0,10,0.2522640723587037
+svm_ga,montgomery,1,10,0.2624869394174298
+svm_ga,montgomery,2,10,0.3433108243067796
+svm_ga,shenzhen,0,10,0.2709174581803892
+svm_ga,shenzhen,1,10,0.2633643495712461
+svm_ga,shenzhen,2,10,0.3146641123882503

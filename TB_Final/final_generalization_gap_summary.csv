@@ -1,0 +1,13 @@
+tag,train_source,test_source,in_domain_AUC_mean,in_domain_AUC_std,cross_hospital_AUC_mean,cross_hospital_AUC_std,generalization_gap_mean,generalization_gap_std
+nb_all,montgomery,shenzhen,0.6568,0.0184,0.8029,0.009,-0.1461,0.0229
+nb_all,shenzhen,montgomery,0.8692,0.0014,0.5912,0.0013,0.278,0.001
+nb_ga,montgomery,shenzhen,0.6752,0.0242,0.764,0.0173,-0.0888,0.0398
+nb_ga,shenzhen,montgomery,0.8954,0.0028,0.6288,0.0149,0.2666,0.0173
+nb_rand,montgomery,shenzhen,0.6293,0.0195,0.6844,0.1464,-0.0551,0.1431
+nb_rand,shenzhen,montgomery,0.8674,0.0129,0.6068,0.0353,0.2607,0.0233
+svm_all,montgomery,shenzhen,0.7864,0.0104,0.8767,0.01,-0.0904,0.0186
+svm_all,shenzhen,montgomery,0.8875,0.0038,0.4636,0.0011,0.4239,0.0035
+svm_ga,montgomery,shenzhen,0.7666,0.0164,0.7697,0.0434,-0.0031,0.0298
+svm_ga,shenzhen,montgomery,0.8792,0.0091,0.4233,0.0177,0.4559,0.022
+svm_rand,montgomery,shenzhen,0.7376,0.0623,0.7424,0.1064,-0.0048,0.079
+svm_rand,shenzhen,montgomery,0.8803,0.0055,0.5676,0.0054,0.3127,0.0041
