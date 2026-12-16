@@ -1,0 +1,381 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{balance}
+
+\hyphenation{Montgomery Shenzhen Naive Bayes}
+
+\begin{document}
+
+\title{Does Genetic Algorithm Feature Selection Improve Cross-Hospital Generalization of SVM and Naive Bayes Classifiers for Tuberculosis Detection in Chest X-rays?}
+
+\author{
+\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{
+\textit{Department / Program, Institution}\\
+City, Country\\
+email@institution.edu
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Machine-learning models for tuberculosis (TB) detection from chest radiographs may lose performance when evaluated on images collected by a hospital that was not represented during training. This study investigates whether genetic algorithm (GA) feature selection improves the cross-hospital generalization of support vector machine (SVM) and Gaussian Naive Bayes (NB) classifiers. Experiments use 800 chest X-rays from the Shenzhen and Montgomery datasets. Sixty-four handcrafted intensity and texture features are extracted after standardized image preprocessing. For each classifier, all-feature, GA-selected, and random feature subsets of matched size are compared. Models are evaluated using stratified five-fold in-domain cross-validation and bidirectional cross-hospital testing, with three random seeds. GA does not consistently improve cross-hospital area under the receiver operating characteristic curve (ROC-AUC). When trained on Montgomery and tested on Shenzhen, all-feature SVM and NB achieve AUCs of 0.877 and 0.803, respectively, exceeding their GA counterparts (0.770 and 0.764). In the reverse direction, GA increases NB AUC from 0.591 to 0.629, but SVM AUC decreases from 0.464 to 0.423. The absolute in-domain/cross-hospital AUC discrepancy is reduced by GA in three of four classifier--direction comparisons, but this does not consistently correspond to higher target-hospital AUC. GA feature subsets also show limited stability across seeds and hospitals. A training-only NB calibration and threshold analysis does not resolve the zero-sensitivity result for the Shenzhen-to-Montgomery transfer. Overall, the findings indicate that GA feature selection alone is insufficient to ensure reliable cross-hospital TB classification.
+\end{abstract}
+
+\begin{IEEEkeywords}
+tuberculosis, chest X-ray, cross-hospital generalization, genetic algorithm, feature selection, support vector machine, Gaussian Naive Bayes, domain shift
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Tuberculosis remains an important global health concern, and chest radiography is commonly used as part of TB screening workflows. Computer-aided analysis may help prioritize images for review, particularly in settings with limited radiology resources. However, a model that performs well on images from one institution may not retain its performance on images from another institution. Differences in imaging equipment, acquisition protocols, patient populations, and image-processing practices can produce distribution shifts between datasets. Prior work has documented substantial variation in the generalization of chest-radiograph models across hospital systems and datasets \cite{zech2018,cohen2020}.
+
+This study examines a relatively lightweight approach to this problem: selecting a subset of handcrafted image features using a genetic algorithm. Handcrafted intensity and texture descriptors offer a compact representation that can be used with conventional classifiers such as support vector machines and Gaussian Naive Bayes. Feature selection may reduce redundancy and remove features that are less useful for classification. Genetic algorithms provide a population-based search strategy for identifying feature subsets \cite{siedlecki1989}. Nevertheless, a subset that is useful in one hospital may encode source-specific image characteristics rather than patterns that transfer to another hospital.
+
+The study therefore evaluates the effect of GA feature selection under bidirectional cross-hospital testing. The central research question is: \emph{Does GA feature selection improve the cross-hospital generalization of SVM and Naive Bayes classifiers for TB detection in chest X-rays?}
+
+The specific objectives are:
+\begin{enumerate}
+    \item Extract handcrafted intensity and texture features from the Shenzhen and Montgomery chest X-ray datasets.
+    \item Train SVM and Gaussian NB classifiers using all features, GA-selected features, and random feature subsets of matched size.
+    \item Compare in-domain and cross-hospital ROC-AUC and threshold-based classification metrics.
+    \item Compare the in-domain/cross-hospital generalization discrepancy with and without GA selection.
+    \item Examine the stability and overlap of GA-selected features across random seeds and training hospitals.
+\end{enumerate}
+
+The hypothesis is that GA-selected features will reduce the loss in ROC-AUC when a classifier is evaluated on an unseen hospital. The hypothesis is tested empirically; a negative or direction-dependent result is considered informative.
+
+\section{Related Work}
+
+\subsection{Cross-Dataset Generalization in Chest Radiography}
+
+Zech \emph{et al.} reported that chest-radiograph models can exhibit variable generalization performance across hospital systems, and that models may exploit acquisition- or institution-related cues \cite{zech2018}. Cohen \emph{et al.} studied cross-domain generalization in automated X-ray prediction and showed that performance can vary substantially across datasets and prediction tasks \cite{cohen2020}. These findings motivate evaluation protocols that separate training and test institutions rather than relying only on random splits within a single dataset.
+
+\subsection{Handcrafted Texture Features}
+
+Gray-level co-occurrence matrix (GLCM) descriptors summarize spatial relationships between gray-level intensities and are widely used for texture analysis \cite{haralick1973}. Local binary patterns (LBP) encode local texture structure through comparisons between neighboring pixels; their histograms provide compact texture descriptors \cite{ojala2002}. In this study, intensity statistics, GLCM properties, LBP histograms, and left--right asymmetry descriptors are combined to represent coarse regional appearance and texture.
+
+\subsection{Genetic Algorithms for Feature Selection}
+
+Genetic algorithms search candidate feature subsets using evolutionary operations such as selection, crossover, and mutation. Siedlecki and Sklansky introduced the use of genetic algorithms for feature selection in pattern classification \cite{siedlecki1989}. Feature selection can reduce model complexity and improve interpretability, but its benefit depends on the dataset, objective function, and stability of the selected variables \cite{guyon2003}. In a cross-hospital setting, the selected subset must be evaluated on a hospital that was not used during selection.
+
+\section{Materials and Methods}
+
+\subsection{Datasets}
+
+The study uses two publicly available chest X-ray datasets released for computer-aided screening research \cite{jaeger2014}. The Shenzhen dataset contains 662 images, including 326 normal images and 336 TB-positive images. The Montgomery dataset contains 138 images, including 80 normal images and 58 TB-positive images. The combined dataset contains 800 images: 406 normal and 394 TB-positive.
+
+\begin{table}[!t]
+\centering
+\caption{Dataset composition.}
+\label{tab:dataset}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Dataset} & \textbf{Normal} & \textbf{TB} & \textbf{Total}\\
+\midrule
+Shenzhen & 326 & 336 & 662\\
+Montgomery & 80 & 58 & 138\\
+\midrule
+Total & 406 & 394 & 800\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two datasets differ in collection site and imaging characteristics, making them suitable for a controlled cross-source evaluation. The labels are treated as binary: normal (0) and TB-positive (1). Image identifiers and textual findings are not used as model features.
+
+\subsection{Image Preprocessing}
+
+All images are processed through a separate standardized pipeline. Images are converted to grayscale using luminance conversion and resized to fit within a $224 \times 224$ canvas. The original aspect ratio is preserved; unused regions are filled using symmetric padding rather than stretching the image. Pixel values are clipped to $[0,1]$, normalized per image using min--max normalization, and enhanced using contrast-limited adaptive histogram equalization (CLAHE) with a clip limit of 0.02.
+
+This standardized pipeline was used because a small number of Shenzhen images had dimensions different from the predominant $224 \times 224$ input size. Applying the same procedure to all images avoids mixing feature vectors extracted from differently sized inputs.
+
+\subsection{Handcrafted Feature Extraction}
+
+The image is cropped to its central region, excluding the outer 8\% vertically and 5\% horizontally, and divided into six zones: upper, middle, and lower regions, each split into left and right halves. A total of 64 features are extracted:
+
+\begin{itemize}
+    \item \textbf{Intensity statistics (24 features):} mean, standard deviation, 10th percentile, and 90th percentile for each of the six zones.
+    \item \textbf{GLCM texture (24 features):} contrast, homogeneity, energy, and correlation for each zone. GLCMs use distances of 1 and 2 pixels, four angles ($0^\circ$, $45^\circ$, $90^\circ$, and $135^\circ$), 32 gray levels, symmetric matrices, and normalized counts.
+    \item \textbf{LBP texture (10 features):} a normalized histogram from uniform LBP with $P=8$ neighbors and radius $R=1$ \cite{ojala2002}.
+    \item \textbf{Left--right asymmetry (6 features):} absolute differences in left--right mean intensity and standard deviation for each of the three vertical regions.
+\end{itemize}
+
+\subsection{Classifiers and Feature-Selection Conditions}
+
+Two classifiers are evaluated: an RBF-kernel SVM and Gaussian NB. Feature scaling is performed using a standard scaler inside the model pipeline. Hyperparameters are selected by grid search using stratified five-fold cross-validation on the training portion only.
+
+For SVM, the search considers $C \in \{0.1,1,10,100\}$ and $\gamma \in \{\text{scale},0.003,0.03\}$. For Gaussian NB, the variance-smoothing parameter is selected from $\{10^{-9},10^{-7},10^{-5},10^{-3},10^{-1}\}$.
+
+Each classifier is evaluated under three feature conditions:
+\begin{enumerate}
+    \item \textbf{All features:} all 64 extracted features are retained.
+    \item \textbf{GA features:} a binary genetic-algorithm mask selects a subset of the 64 features.
+    \item \textbf{Random features:} a random subset with the same number of features as the corresponding GA subset is selected as a control.
+\end{enumerate}
+
+The GA uses a population of 30 candidate masks and 30 generations, with two elite candidates, tournament selection of size three, crossover probability 0.8, mutation probability 0.02, and a subset-size penalty of 0.02. Candidate fitness is based on the mean five-fold ROC-AUC on the training hospital, with the subset-size penalty subtracted from the score. The GA is run separately for each classifier, training hospital, and random seed.
+
+\subsection{Evaluation Protocol}
+
+Three random seeds (0, 1, and 2) are used. In-domain evaluation uses stratified five-fold cross-validation separately within each hospital. Cross-hospital evaluation is performed in both directions:
+\begin{itemize}
+    \item \textbf{Shenzhen to Montgomery:} train and validate using Shenzhen images, then evaluate on all Montgomery images.
+    \item \textbf{Montgomery to Shenzhen:} train and validate using Montgomery images, then evaluate on all Shenzhen images.
+\end{itemize}
+
+For cross-hospital experiments, an 80:20 stratified split is created within the training hospital. Feature selection and hyperparameter tuning use only the training portion. A decision threshold is selected using the validation portion by maximizing Youden's $J$ statistic and is then applied unchanged to the external test hospital. The test hospital is not used to select features, tune hyperparameters, or choose the main-experiment threshold.
+
+The primary metric is ROC-AUC. Sensitivity, specificity, F1 score, precision, and balanced accuracy are also reported at the transferred validation threshold. For SVM, the decision-function margin is passed through a sigmoid transformation to obtain a bounded score for storage and thresholding. This transformation is monotonic and does not constitute probability calibration; ROC-AUC therefore reflects ranking performance rather than calibrated probability quality.
+
+\subsection{Generalization Gap}
+
+For each classifier, feature condition, and training direction, the signed generalization discrepancy is defined as
+\begin{equation}
+G_{\mathrm{signed}} =
+\mathrm{AUC}_{\mathrm{in}}-\mathrm{AUC}_{\mathrm{cross}}.
+\label{eq:signedgap}
+\end{equation}
+Because the cross-hospital AUC can exceed the in-domain AUC, the absolute discrepancy is also reported:
+\begin{equation}
+G_{\mathrm{abs}} =
+\left|\mathrm{AUC}_{\mathrm{in}}-\mathrm{AUC}_{\mathrm{cross}}\right|.
+\label{eq:absgap}
+\end{equation}
+A smaller absolute discrepancy means the two AUC values are closer; it does not, by itself, imply that the cross-hospital AUC is high. The cross-hospital AUC must therefore be interpreted alongside the gap.
+
+\subsection{Statistical and Stability Analyses}
+
+A paired image-level bootstrap with 2,000 resamples is used to estimate confidence intervals for differences in AUC between GA and comparison feature conditions. Predictions from the three seeds are first averaged for each test image; the bootstrap then resamples test images. Consequently, the resulting intervals quantify test-image sampling uncertainty conditional on the fitted runs and do not fully represent retraining variability.
+
+GA feature stability is measured using the Jaccard similarity:
+\begin{equation}
+J(A,B)=\frac{|A\cap B|}{|A\cup B|},
+\label{eq:jaccard}
+\end{equation}
+where $A$ and $B$ are selected-feature sets. Jaccard similarity is calculated across random seeds for the same classifier and training hospital, across folds, and between hospitals.
+
+A domain-shift analysis compares each feature between hospitals separately for the normal and TB-positive classes. Standardized mean differences (SMDs) are used to quantify effect size, and Mann--Whitney $U$ tests with Benjamini--Hochberg adjustment are used for distributional comparisons.
+
+\subsection{Additional Naive Bayes Calibration Analysis}
+
+An additional analysis investigates whether the zero-sensitivity result in the Shenzhen-to-Montgomery direction is attributable only to the decision threshold. For NB, no calibration, sigmoid calibration, and isotonic calibration are compared. Three threshold rules are evaluated: Youden's $J$, maximum validation F1, and maximum sensitivity subject to validation specificity of at least 0.60. Each threshold is selected using the training hospital's validation data and applied unchanged to the external test hospital. This analysis is supplementary and is not substituted for the primary experiment.
+
+\section{Results}
+
+\subsection{In-Domain Performance}
+
+Table~\ref{tab:indomain} reports mean ROC-AUC and standard deviation across the three seeds for stratified five-fold in-domain evaluation. On Shenzhen, NB with GA features obtains the highest NB AUC (0.895), compared with 0.869 using all features. SVM performs best using all features (0.888), closely followed by the random subset (0.880) and GA subset (0.879). On Montgomery, GA slightly increases NB AUC from 0.657 to 0.675, while SVM with all features (0.786) exceeds GA (0.767). The relatively small Montgomery dataset produces lower and more variable estimates.
+
+\begin{table*}[!t]
+\centering
+\caption{In-domain ROC-AUC (mean $\pm$ standard deviation across three seeds).}
+\label{tab:indomain}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Classifier} & \textbf{Feature condition} & \textbf{Shenzhen} & \textbf{Montgomery}\\
+\midrule
+\multirow{3}{*}{NB}
+& All & $0.8692 \pm 0.0014$ & $0.6568 \pm 0.0184$\\
+& GA & $0.8954 \pm 0.0028$ & $0.6752 \pm 0.0242$\\
+& Random & $0.8674 \pm 0.0129$ & $0.6293 \pm 0.0195$\\
+\midrule
+\multirow{3}{*}{SVM}
+& All & $0.8875 \pm 0.0038$ & $0.7864 \pm 0.0104$\\
+& GA & $0.8792 \pm 0.0091$ & $0.7666 \pm 0.0164$\\
+& Random & $0.8803 \pm 0.0055$ & $0.7376 \pm 0.0623$\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Cross-Hospital Performance}
+
+Table~\ref{tab:cross} summarizes cross-hospital performance. When trained on Montgomery and tested on Shenzhen, all-feature SVM achieves the highest AUC (0.877), followed by all-feature NB (0.803). GA reduces AUC for both classifiers: to 0.770 for SVM and 0.764 for NB. The random-subset control also performs below the all-feature models.
+
+In the reverse direction, GA increases NB AUC from 0.591 to 0.629, while random features achieve 0.607. For SVM, GA decreases AUC from 0.464 to 0.423, whereas the random subset achieves 0.568. Thus, the effect of GA depends on both the classifier and transfer direction.
+
+\begin{table*}[!t]
+\centering
+\caption{Cross-hospital performance (mean $\pm$ standard deviation across three seeds).}
+\label{tab:cross}
+\begin{tabular}{ll l cccc}
+\toprule
+\textbf{Train $\rightarrow$ Test} & \textbf{Classifier} & \textbf{Features} & \textbf{AUC} & \textbf{Sensitivity} & \textbf{Specificity} & \textbf{F1}\\
+\midrule
+\multirow{6}{*}{Montgomery $\rightarrow$ Shenzhen}
+& \multirow{3}{*}{NB} & All & $0.803 \pm 0.009$ & 0.852 & 0.527 & 0.739\\
+& & GA & $0.764 \pm 0.017$ & 0.880 & 0.335 & 0.697\\
+& & Random & $0.684 \pm 0.146$ & 0.605 & 0.664 & 0.596\\
+\cmidrule(lr){2-7}
+& \multirow{3}{*}{SVM} & All & $0.877 \pm 0.010$ & 0.999 & 0.058 & 0.686\\
+& & GA & $0.770 \pm 0.043$ & 0.769 & 0.445 & 0.650\\
+& & Random & $0.742 \pm 0.106$ & 0.789 & 0.286 & 0.611\\
+\midrule
+\multirow{6}{*}{Shenzhen $\rightarrow$ Montgomery}
+& \multirow{3}{*}{NB} & All & $0.591 \pm 0.001$ & 0.000 & 1.000 & 0.000\\
+& & GA & $0.629 \pm 0.015$ & 0.000 & 1.000 & 0.000\\
+& & Random & $0.607 \pm 0.035$ & 0.000 & 0.996 & 0.000\\
+\cmidrule(lr){2-7}
+& \multirow{3}{*}{SVM} & All & $0.464 \pm 0.001$ & 0.506 & 0.438 & 0.441\\
+& & GA & $0.423 \pm 0.018$ & 0.063 & 0.904 & 0.080\\
+& & Random & $0.568 \pm 0.005$ & 0.098 & 0.879 & 0.127\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The threshold-based metrics reveal an important distinction between ranking and classification. In the Shenzhen-to-Montgomery direction, all three NB configurations have zero sensitivity at the transferred threshold. Their high specificity indicates that nearly all test images are classified as normal, including the TB-positive images. The NB AUC values above 0.5 therefore do not translate into a useful operating point at the selected threshold. SVM also shows poor transfer in this direction, particularly for the GA subset, which has sensitivity of 0.063 despite specificity of 0.904.
+
+In the Montgomery-to-Shenzhen direction, all-feature SVM has very high sensitivity (0.999) but very low specificity (0.058), meaning that it classifies most images as TB-positive. GA changes this operating behavior, increasing specificity to 0.445 but lowering sensitivity to 0.769. These results show why AUC and threshold-based metrics should be reported together.
+
+\subsection{Generalization Gap}
+
+Table~\ref{tab:gap} reports the absolute discrepancy between in-domain and cross-hospital AUC. When trained on Montgomery, GA reduces the absolute discrepancy for both NB (0.146 to 0.089) and SVM (0.090 to 0.024). However, the corresponding cross-hospital AUC does not improve: it decreases for both classifiers. When trained on Shenzhen, GA slightly reduces the NB discrepancy (0.278 to 0.267) but increases the SVM discrepancy (0.424 to 0.456).
+
+\begin{table}[!t]
+\centering
+\caption{Absolute in-domain/cross-hospital AUC discrepancy.}
+\label{tab:gap}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Train $\rightarrow$ Test} & \textbf{Classifier} & \textbf{All} & \textbf{GA}\\
+\midrule
+Montgomery $\rightarrow$ Shenzhen & NB & 0.146 & 0.089\\
+Montgomery $\rightarrow$ Shenzhen & SVM & 0.090 & 0.024\\
+Shenzhen $\rightarrow$ Montgomery & NB & 0.278 & 0.267\\
+Shenzhen $\rightarrow$ Montgomery & SVM & 0.424 & 0.456\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The negative signed discrepancies in the Montgomery-to-Shenzhen direction mean that cross-hospital AUC is higher than in-domain AUC for those model configurations. This is not interpreted as a negative performance loss; it is why the absolute discrepancy is also reported. A smaller discrepancy must not be treated as evidence of better transfer unless the cross-hospital AUC itself is also satisfactory.
+
+\subsection{Paired AUC Comparisons}
+
+Table~\ref{tab:paired} reports paired bootstrap differences between GA and the all-feature or random-subset condition. The bootstrap uses predictions averaged across the three seeds for each test image and 2,000 paired image resamples.
+
+For NB trained on Shenzhen and tested on Montgomery, GA exceeds all features by 0.0466 AUC (95\% CI: 0.0059 to 0.0885). The difference from the random subset is smaller and its interval includes zero. In the Montgomery-to-Shenzhen direction, GA is below all-feature NB by 0.0210 AUC (95\% CI: $-0.0389$ to $-0.0041$), but exceeds the random NB subset by 0.0840 (95\% CI: 0.0570 to 0.1105).
+
+For SVM, GA is below all features in both directions. The GA--all difference is $-0.0392$ (95\% CI: $-0.0793$ to $-0.0006$) when trained on Shenzhen and $-0.0952$ (95\% CI: $-0.1237$ to $-0.0686$) when trained on Montgomery. These intervals exclude zero, although the bootstrap does not capture the full uncertainty from retraining across seeds.
+
+\begin{table*}[!t]
+\centering
+\caption{Paired bootstrap differences in AUC. $\Delta$AUC is GA minus the comparison condition.}
+\label{tab:paired}
+\begin{tabular}{lllccl}
+\toprule
+\textbf{Classifier} & \textbf{Train $\rightarrow$ Test} & \textbf{Comparison} & \textbf{$\Delta$AUC} & \textbf{95\% CI} & \textbf{Excludes zero}\\
+\midrule
+SVM & Shenzhen $\rightarrow$ Montgomery & All & $-0.0392$ & [$-0.0793,-0.0006$] & Yes\\
+SVM & Shenzhen $\rightarrow$ Montgomery & Random & $-0.1808$ & [$-0.2670,-0.0959$] & Yes\\
+SVM & Montgomery $\rightarrow$ Shenzhen & All & $-0.0952$ & [$-0.1237,-0.0686$] & Yes\\
+SVM & Montgomery $\rightarrow$ Shenzhen & Random & $-0.0141$ & [$-0.0340,0.0060$] & No\\
+NB & Shenzhen $\rightarrow$ Montgomery & All & $+0.0466$ & [$0.0059,0.0885$] & Yes\\
+NB & Shenzhen $\rightarrow$ Montgomery & Random & $+0.0119$ & [$-0.0192,0.0437$] & No\\
+NB & Montgomery $\rightarrow$ Shenzhen & All & $-0.0210$ & [$-0.0389,-0.0041$] & Yes\\
+NB & Montgomery $\rightarrow$ Shenzhen & Random & $+0.0840$ & [$0.0570,0.1105$] & Yes\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{GA Feature Stability}
+
+Table~\ref{tab:stability} shows mean Jaccard similarity across the three cross-hospital GA seeds. Values are low, ranging from 0.289 to 0.341, indicating that the GA-selected subsets vary across seeds even when the classifier and training hospital are held constant. Cross-hospital overlap is lower: mean Jaccard similarity is approximately 0.169 for NB and 0.142 for SVM.
+
+\begin{table}[!t]
+\centering
+\caption{GA feature-selection stability (mean Jaccard similarity).}
+\label{tab:stability}
+\begin{tabular}{llc}
+\toprule
+\textbf{Classifier} & \textbf{Training hospital} & \textbf{Across seeds}\\
+\midrule
+NB & Montgomery & 0.341\\
+NB & Shenzhen & 0.336\\
+SVM & Montgomery & 0.289\\
+SVM & Shenzhen & 0.294\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For cross-hospital overlap, NB has Jaccard values of 0.214, 0.222, and 0.071 across the three seeds. SVM has values of 0.105, 0.143, and 0.179. The low overlap suggests that the selected feature subsets depend on the source hospital and random initialization. Some individual features recur frequently within particular hospital/model combinations, but these should not be interpreted as universally important TB markers.
+
+\subsection{Domain-Shift Analysis}
+
+The domain-shift analysis compares feature distributions between hospitals separately for normal and TB-positive images. Of the 128 feature--class comparisons (64 features across two classes), 65 have an absolute standardized mean difference of at least 0.80. Several of the largest differences occur in LBP and GLCM descriptors, including LBP histogram bins and lower-zone GLCM homogeneity and energy.
+
+This finding is consistent with the observed cross-hospital performance variation: the two datasets differ substantially in the distributions of several extracted features, even when comparisons are made within the same diagnostic class. These differences support the presence of a feature-distribution shift, but they do not establish that the shift is caused exclusively by imaging equipment. Patient composition, acquisition practices, preprocessing, and other source-related factors may also contribute.
+
+\subsection{Naive Bayes Calibration and Threshold Analysis}
+
+The supplementary NB experiment evaluates no calibration, sigmoid calibration, and isotonic calibration, with thresholds chosen on the training hospital's validation data. In the Shenzhen-to-Montgomery direction, calibration does not resolve the zero-sensitivity result for either the all-feature or GA-feature NB model. For GA-NB, the test AUC is 0.629 without calibration, 0.564 with sigmoid calibration, and 0.539 with isotonic calibration; sensitivity remains 0.000 and specificity remains 1.000 across the evaluated threshold rules.
+
+For all-feature NB, the corresponding AUC values are 0.591, 0.528, and 0.511, again with zero sensitivity and 1.000 specificity. The random-feature model obtains only a small nonzero sensitivity under some threshold rules (maximum observed mean sensitivity approximately 0.063), and this does not indicate a reliable solution. In the opposite transfer direction, sigmoid calibration leaves the AUC unchanged for the all-feature and GA models, while isotonic calibration lowers it. Overall, the calibration analysis indicates that the zero-sensitivity result is not corrected by the tested training-only calibration and threshold procedures.
+
+\section{Discussion}
+
+The main finding is that GA feature selection does not consistently improve cross-hospital generalization. Its effect depends on the classifier and the direction of transfer. The hypothesis is therefore not supported as a general statement.
+
+The Montgomery-to-Shenzhen results favor all-feature models. Both NB and SVM achieve higher AUC using all 64 features than using GA-selected features. Although GA reduces the absolute in-domain/cross-hospital discrepancy in this direction, it does so while lowering cross-hospital AUC. This illustrates an important interpretation issue: a smaller gap is not necessarily an improvement if the target-domain performance is also lower.
+
+The Shenzhen-to-Montgomery results are more difficult. GA improves NB AUC relative to all features, but the absolute gap is only slightly reduced and the classifier still has zero sensitivity at the selected operating threshold. The paired bootstrap indicates that the AUC increase over all-feature NB is positive under image-level resampling, but the comparison with random feature selection is not conclusive. For SVM, GA worsens AUC and increases the absolute discrepancy. The random subset performs better than GA for SVM in this direction, suggesting that the GA search did not identify a subset that transfers reliably.
+
+The threshold-based results reveal that ranking quality and classification decisions can tell different stories. NB obtains an AUC above 0.5 in the Shenzhen-to-Montgomery direction, but its transferred threshold classifies all test images as normal. AUC measures the ordering of positive and negative examples over all possible thresholds; it does not guarantee that one threshold selected from the source hospital will work in a different hospital. The additional calibration experiment reinforces this conclusion because the tested methods do not restore sensitivity for GA-NB or all-feature NB.
+
+The feature-stability analysis provides another explanation for the inconsistent results. GA selects different feature subsets across seeds and between hospitals. This instability means that the algorithm's selected subset should not be interpreted as a fixed collection of disease-specific features. The domain-shift analysis further shows that many extracted feature distributions differ between hospitals, including within the same diagnostic class. Together, these results suggest that the feature-selection process may respond to source-specific statistical structure as well as disease-related information.
+
+The random-subset control is important in this interpretation. GA does not consistently outperform a random subset of the same size. In particular, random features outperform GA for SVM in the Shenzhen-to-Montgomery transfer. This result indicates that reducing the number of features is not, by itself, sufficient to improve transfer, and that the GA search objective based on source-domain cross-validation does not necessarily identify the most transferable subset.
+
+\section{Limitations}
+
+Several limitations should be considered when interpreting the findings.
+
+\begin{enumerate}
+    \item \textbf{Only two hospitals are evaluated.} The results establish differences between the Shenzhen and Montgomery datasets, but they cannot represent all clinical sites or imaging systems.
+    \item \textbf{The Montgomery dataset is small.} It contains 138 images, including 58 TB-positive cases. Estimates and threshold selection based on a small source-domain validation split may be unstable.
+    \item \textbf{Feature stability is limited.} Only three random seeds are used for the main experiment. More seeds and additional hospitals would provide a stronger assessment of selection stability.
+    \item \textbf{Bootstrap uncertainty is conditional on fitted runs.} The paired bootstrap resamples test images after averaging predictions across seeds. It does not fully incorporate variation from retraining the GA and classifiers.
+    \item \textbf{The calibration analysis is supplementary.} It focuses on NB and does not establish that calibration methods would behave similarly for SVM or on other hospitals.
+    \item \textbf{Handcrafted features may omit spatial and anatomical context.} The 64 descriptors summarize regional intensity and texture but do not explicitly segment lung fields or distinguish all relevant anatomical structures.
+    \item \textbf{No clinical validation is performed.} The models are research prototypes evaluated on public datasets and must not be used as stand-alone diagnostic systems.
+\end{enumerate}
+
+\section{Conclusion}
+
+This study evaluated whether GA feature selection improves the cross-hospital generalization of SVM and Gaussian NB classifiers for TB detection using handcrafted chest X-ray features. Across the two transfer directions, GA did not produce a consistent improvement in ROC-AUC. All-feature models performed best when trained on Montgomery and tested on Shenzhen, while GA produced a modest NB AUC increase when trained on Shenzhen and tested on Montgomery. However, this NB improvement did not translate into useful threshold-based sensitivity. GA reduced the absolute in-domain/cross-hospital AUC discrepancy in three of four classifier--direction comparisons, but this reduction did not consistently correspond to higher cross-hospital performance.
+
+The selected feature subsets also showed limited stability across seeds and hospitals, and the domain-shift analysis identified substantial differences in many feature distributions. Training-only NB calibration and threshold selection did not resolve the zero-sensitivity result in the Shenzhen-to-Montgomery direction. The findings therefore indicate that GA-based feature selection alone is insufficient to guarantee cross-hospital robustness. Future work should include additional hospitals, larger external test cohorts, more random seeds, anatomically informed preprocessing, and validation strategies that explicitly assess the transferability of selected features.
+
+\balance
+\begin{thebibliography}{99}
+
+\bibitem{jaeger2014}
+S. Jaeger, S. Candemir, S. Antani, Y.-X. J. W\'ang, P.-X. Lu, and G. Thoma, ``Two public chest X-ray datasets for computer-aided screening of pulmonary diseases,'' \emph{Quantitative Imaging in Medicine and Surgery}, vol. 4, no. 6, pp. 475--477, Dec. 2014, doi: 10.3978/j.issn.2223-4292.2014.11.20.
+
+\bibitem{zech2018}
+J. R. Zech, M. A. Badgeley, M. Liu, A. B. Costa, J. J. Titano, and E. K. Oermann, ``Variable generalization performance of a deep learning model to detect pneumonia in chest radiographs: A cross-sectional study,'' \emph{PLOS Medicine}, vol. 15, no. 11, Art. no. e1002683, 2018, doi: 10.1371/journal.pmed.1002683.
+
+\bibitem{cohen2020}
+J. P. Cohen, M. Hashir, R. Brooks, and H. Bertrand, ``On the limits of cross-domain generalization in automated X-ray prediction,'' in \emph{Proc. 3rd Conf. Medical Imaging with Deep Learning}, Proc. Machine Learning Research, vol. 121, 2020, pp. 136--155.
+
+\bibitem{haralick1973}
+R. M. Haralick, K. Shanmugam, and I. Dinstein, ``Textural features for image classification,'' \emph{IEEE Transactions on Systems, Man, and Cybernetics}, vol. SMC-3, no. 6, pp. 610--621, Nov. 1973, doi: 10.1109/TSMC.1973.4309314.
+
+\bibitem{ojala2002}
+T. Ojala, M. Pietik\"ainen, and T. M\"aenp\"a\"a, ``Multiresolution gray-scale and rotation invariant texture classification with local binary patterns,'' \emph{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol. 24, no. 7, pp. 971--987, Jul. 2002, doi: 10.1109/TPAMI.2002.1017623.
+
+\bibitem{siedlecki1989}
+W. Siedlecki and J. Sklansky, ``A note on genetic algorithms for large-scale feature selection,'' \emph{Pattern Recognition Letters}, vol. 10, no. 5, pp. 335--347, Nov. 1989, doi: 10.1016/0167-8655(89)90037-8.
+
+\bibitem{guyon2003}
+I. Guyon and A. Elisseeff, ``An introduction to variable and feature selection,'' \emph{Journal of Machine Learning Research}, vol. 3, pp. 1157--1182, Mar. 2003.
+
+\end{thebibliography}
+
+\end{document}

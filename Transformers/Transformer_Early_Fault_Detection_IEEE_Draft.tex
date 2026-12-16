@@ -1,0 +1,447 @@
+
+\documentclass[conference]{IEEEtran}
+
+% IEEE conference-style draft based on the supplied example.
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{balance}
+\usepackage{siunitx}
+
+\hyphenation{trans-form-er dis-solved gas-a-na-ly-sis}
+
+\begin{document}
+
+\title{Early Fault Detection in Power Transformers from Expanding Windows of Dissolved Gas Data Using One-Class SVM}
+
+\author{
+\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{
+\textit{Department / Program, Institution}\\
+City, Country\\
+email@institution.edu
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Dissolved gas analysis (DGA) is widely used to monitor oil-immersed power transformers, but labelled fault time series are limited and the onset of a fault is often unavailable. This study evaluates whether a one-class support vector machine (OC-SVM), trained using normal-operation data only, can raise alarms from progressively expanding DGA windows while controlling the series-level false-alarm rate. The Kaggle Power Transformers FDD and RUL dataset is used; the notebook identifies 2,100 labelled training series, each containing 420 readings for four gases (H$_2$, CO, C$_2$H$_4$, and C$_2$H$_2$). Causal features are extracted every 10 readings, producing 42 expanding windows per series. OC-SVM is compared with Isolation Forest, an MLP autoencoder, a statistical control-limit baseline, and a supervised Random Forest. Across ten series-level splits, at a target series-level false-alarm rate of 5\%, OC-SVM obtains an observed false-alarm rate of 5.3\% and detects 8.0\% of labelled fault series; its median first alarm occurs at reading 406.5 among detected faults. The supervised Random Forest detects 87.8\% of labelled faults, while the autoencoder and OC-SVM show severity-dependent detection in the controlled fault-injection benchmark. At injection severity 1.5, the autoencoder detects 92.2\% and OC-SVM detects 56.2\%, with median delays of 21.0 and 51.2 readings, respectively. A feasibility experiment also finds high fault--normal separability from the first 10 readings (ROC-AUC 0.955), limiting claims of physical earliness from the labelled series. The results show that OC-SVM can be evaluated as a normal-only detector under a calibrated alarm protocol, but its real-labelled-series detection rate is modest and it is not the strongest method in the injection benchmark.
+\end{abstract}
+
+\begin{IEEEkeywords}
+power transformer, dissolved gas analysis, fault detection, one-class support vector machine, expanding window, anomaly detection, fault injection
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Power transformers are critical assets in electric power networks, and their condition has direct implications for service continuity and maintenance planning. In oil-immersed transformers, thermal and electrical stresses can decompose insulating oil and solid insulation, producing gases that dissolve in the oil. Dissolved gas analysis (DGA) measures these gases and supports transformer condition assessment \cite{walker2022,ali2023,ieee2019}. Common diagnostic practice considers gas concentrations, gas ratios, and changes in gas levels over time.
+
+Machine-learning methods have been applied to DGA-based fault diagnosis, including conventional classifiers and more recent data-driven approaches. However, many classification studies assign a fault class to a complete record. Such a formulation does not directly answer when an alarm could first have been raised as measurements accumulated. In addition, fault-labelled time series are scarce, and many datasets do not provide a reliable physical fault-onset timestamp. These constraints make it difficult to measure true detection delay on naturally occurring faults.
+
+A one-class detector offers a different operating assumption: it learns the distribution of normal operation and identifies observations that deviate from it. One-class support vector machines (OC-SVMs) estimate a boundary around the training data and have been used for novelty detection \cite{scholkopf2001}. This is attractive when normal data are more available than labelled fault data or when the detector should not depend on having seen every fault category. However, anomaly scores must be converted into alarms, and repeatedly checking a time series can inflate the chance of at least one false alarm.
+
+This study evaluates OC-SVM using expanding windows of DGA readings and calibrates its alarm threshold on held-out normal series using a series-level false-alarm target. It compares OC-SVM with Isolation Forest \cite{liu2008}, an MLP autoencoder, a statistical control-limit baseline, and a supervised Random Forest. Since the labelled data do not provide a verified fault-onset time, a complementary fault-injection experiment adds class-specific gas signatures to held-out normal series at known onset times.
+
+The objectives are:
+\begin{enumerate}
+    \item Train an OC-SVM using normal-operation DGA series only and evaluate its alarms over expanding windows.
+    \item Measure detection rate and first-alarm reading on labelled fault series at calibrated series-level false-alarm targets.
+    \item Estimate detection delay under controlled fault injection with known onset and varying severity.
+    \item Compare OC-SVM with unsupervised, statistical, and supervised baselines using the same expanding-window representation.
+    \item Examine detection differences across fault labels and the contribution of feature families through ablation.
+\end{enumerate}
+
+The study does not assume that the earliest alarm on a labelled fault series is the physical fault onset. Instead, it distinguishes first-alarm position from the start of a series from the post-onset delay measured in the simulated injection experiment.
+
+\section{Related Work}
+
+\subsection{Dissolved Gas Analysis}
+
+DGA is an established approach for monitoring oil-immersed transformers. Gas concentrations and their rates of change can provide evidence of abnormal thermal or electrical activity. Conventional interpretation approaches include key-gas analysis and gas-ratio methods, including the methods discussed in transformer diagnostic standards and reviews \cite{ieee2019,ali2023}. The present work uses four gases available in the selected dataset and does not implement a full standards-based diagnostic rule.
+
+\subsection{Data-Driven Transformer Diagnosis}
+
+Machine-learning studies have investigated classification of transformer conditions from DGA measurements. Such approaches can provide data-driven mappings from gas patterns to fault labels, but their results depend on dataset composition, label quality, and the way temporal information is represented. The dataset used here is distributed as the Power Transformers FDD and RUL dataset on Kaggle \cite{katser2024}. This study uses its labelled FDD training partition and focuses on the sequence of alarms as readings accumulate rather than only assigning a class to a complete series.
+
+\subsection{One-Class and Anomaly Detection}
+
+OC-SVM is a kernel-based novelty detector that estimates a region containing most of the training observations \cite{scholkopf2001}. Isolation Forest detects anomalies through random partitioning and path-length behavior \cite{liu2008}. Autoencoders provide an additional anomaly-detection baseline by learning to reconstruct normal feature vectors; reconstruction error is then used as an anomaly score. These methods support a comparison between different ways of learning normal behavior without requiring fault labels during one-class model fitting.
+
+\section{Materials and Methods}
+
+\subsection{Dataset and Label Distribution}
+
+The experiment uses the labelled training partition of the Kaggle Power Transformers FDD and RUL dataset \cite{katser2024}. The notebook's parser matched all 2,100 per-series files to \texttt{labels\_fdd\_train.csv}. Each series contains 420 readings and four gas channels: H$_2$, CO, C$_2$H$_4$, and C$_2$H$_2$. The current experiment does not use the separate 900-series \texttt{data\_test} partition.
+
+The class labels are retained as numeric categories because the notebook does not establish a verified mapping from each numeric label to a named fault mechanism. Table~\ref{tab:dataset} summarizes the observed distribution.
+
+\begin{table}[!t]
+\centering
+\caption{Label distribution in the 2,100-series labelled training partition.}
+\label{tab:dataset}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Label} & \textbf{Series} & \textbf{Percentage}\\
+\midrule
+1 (normal) & 1,705 & 81.19\\
+2 (fault) & 89 & 4.24\\
+3 (fault) & 113 & 5.38\\
+4 (fault) & 193 & 9.19\\
+\midrule
+All fault labels & 395 & 18.81\\
+Total & 2,100 & 100.00\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The source material available for this draft does not establish whether every series represents a field measurement, a simulation, or a mixture. Therefore, the dataset is described by its published name and file organization; no claim of direct field validation is made. The sampling interval is also not specified here, so readings are reported as indices rather than elapsed time.
+
+\subsection{Log Transformation and Expanding Windows}
+
+Let $X_i \in \mathbb{R}^{420 \times 4}$ denote the four-gas sequence for series $i$. Since the observed gas values are nonnegative, the notebook applies a log transformation:
+\begin{equation}
+    Z_{i,t,g} = \log(1 + X_{i,t,g}),
+\end{equation}
+where $g$ indexes the four gas channels. Expanding windows are evaluated at
+\begin{equation}
+    \mathcal{T} = \{10,20,\ldots,420\},
+\end{equation}
+giving 42 windows per series. At a window endpoint $t$, features are computed only from readings $1$ through $t$. A causality test perturbs readings after selected endpoints and verifies that the corresponding earlier-window features remain unchanged.
+
+\subsection{Causal Feature Extraction}
+
+For each gas channel and each expanding window, the feature extractor calculates:
+\begin{itemize}
+    \item the latest observed log concentration;
+    \item the mean and standard deviation over the available window;
+    \item the linear slope over the most recent 20 readings (or all available readings when $t<20$);
+    \item the change between the latest and first log concentration.
+\end{itemize}
+These five feature families contribute 20 features. Three additional log-ratio features are calculated as differences between the log concentrations:
+\begin{align}
+r_1 &= \log(1+C_2H_2)-\log(1+C_2H_4),\\
+r_2 &= \log(1+C_2H_4)-\log(1+H_2),\\
+r_3 &= \log(1+CO)-\log(1+H_2).
+\end{align}
+Thus, each window is represented by 23 features. These quantities are referred to as log-ratio features because differences of logarithms correspond to logarithms of ratios where the positive offset is negligible; they are not presented as the standard IEC or Rogers ratios.
+
+\subsection{Series-Level Splitting}
+
+All splits are performed at the series level so that windows from one series do not appear in multiple partitions. For each random seed, normal series are divided into 60\% model-fitting, 20\% threshold-calibration, and 20\% test subsets. For each fault label, 60\% of its series are used to train the supervised baseline and estimate the injection signature, while the remaining 40\% are held out for evaluation. The one-class models are fitted using only the normal fitting series. The held-out normal calibration series are not used to fit the detector.
+
+Ten random seeds (0--9) are used. The reported mean values and intervals summarize variation across these ten series-level splits. This is repeated-split evaluation within the labelled training partition, not an independent evaluation on the separate Kaggle test partition.
+
+\subsection{Models}
+
+\subsubsection{One-Class Support Vector Machine}
+
+The primary model is an RBF-kernel OC-SVM with $\nu=0.05$. Features are standardized using statistics fitted on normal training windows only. Up to 6,000 normal training windows are sampled for model fitting. The kernel width is selected from three multipliers, $\{0.1,1,10\}$, divided by the number of features. Selection uses three-fold cross-validation grouped by normal series. The selected value is the one whose mean held-out normal outlier fraction is closest to $\nu$. Fault data are not used for OC-SVM hyperparameter selection.
+
+\subsubsection{Comparison Models}
+
+Four comparison methods are implemented:
+\begin{itemize}
+    \item \textbf{Isolation Forest:} 200 trees fitted to standardized normal training windows.
+    \item \textbf{MLP autoencoder:} an MLP regressor trained to reconstruct standardized normal windows; mean squared reconstruction error is the anomaly score.
+    \item \textbf{Control-limit baseline:} a robust standardized score based on the latest gas concentrations and recent slopes. Medians and median absolute deviations are estimated from normal training windows. This is a statistical comparator, not an implementation of an IEEE or IEC diagnostic limit.
+    \item \textbf{Random Forest:} a supervised classifier trained on labelled normal and fault windows, with 200 trees, balanced subsampling, and a minimum leaf size of five. It receives the same expanding-window features as the other models.
+\end{itemize}
+
+\subsection{Alarm Threshold and Evaluation Metrics}
+
+For each model, let $s_{i,t}$ be the anomaly score for series $i$ at endpoint $t$. The maximum score over a complete series is
+\begin{equation}
+    M_i = \max_{t\in\mathcal{T}} s_{i,t}.
+\end{equation}
+For a target series-level false-alarm rate $\alpha$, the alarm threshold $\tau_\alpha$ is the empirical $(1-\alpha)$ quantile of $M_i$ on held-out normal calibration series, using the higher quantile convention. A test series is considered alarmed if any window score reaches or exceeds this threshold. The observed series-level false-alarm rate is the proportion of held-out normal test series that trigger at least one alarm.
+
+The primary target is $\alpha=0.05$; calibration targets of 0.01 and 0.10 are also evaluated. For a fault series, the first alarm endpoint is
+\begin{equation}
+    T_i^{\mathrm{alarm}} =
+    \min\{t\in\mathcal{T}:s_{i,t}\geq\tau_\alpha\}.
+\end{equation}
+If no alarm occurs, the series is counted as undetected. Detection rate is the fraction of fault series that trigger an alarm. For detected real-labelled fault series, the median first-alarm reading is measured from the beginning of the series. Since physical onset is not labelled, this value is not a true fault-detection delay.
+
+Threshold-free ROC-AUC is also computed at each window endpoint and using the maximum score over all windows. Mean estimates and 95\% intervals are summarized across the ten splits. Paired Wilcoxon signed-rank tests compare OC-SVM with each baseline for detection rate and median first-alarm reading; Holm correction is applied across the four model comparisons for each metric. These tests are treated as exploratory because there are ten split-level observations.
+
+\subsection{Fault-Injection Benchmark}
+
+A complementary benchmark estimates detection delay when the onset is known. For each fault class, the signature is estimated from training fault series as the mean difference between the last 20 and first 20 log readings, minus the corresponding mean change in the normal training series:
+\begin{equation}
+\boldsymbol{\delta}_c =
+\operatorname{mean}_{i\in c}(\bar{\mathbf{z}}_{i,\mathrm{last20}}-
+\bar{\mathbf{z}}_{i,\mathrm{first20}})
+-
+\operatorname{mean}_{i\in\mathrm{normal}}(\bar{\mathbf{z}}_{i,\mathrm{last20}}-
+\bar{\mathbf{z}}_{i,\mathrm{first20}}).
+\end{equation}
+For each held-out normal test series, an onset $t_0$ is sampled between the configured lower and upper bounds. The signature is added with severity $q\in\{0.25,0.5,1.0,1.5\}$ and a 60-reading linear ramp:
+\begin{equation}
+\mathbf{z}'_{i,t}=\mathbf{z}_{i,t}
++q\cdot\operatorname{clip}\left(\frac{t-t_0}{60},0,1\right)\boldsymbol{\delta}_c.
+\end{equation}
+An alarm at or before onset is counted as a pre-onset alarm. The first alarm after onset is counted as a detection, with delay $T_i^{\mathrm{alarm}}-t_0$. Detection rate, median delay, and pre-onset alarm rate are reported by severity and fault class. This is a simulated perturbation of real normal sequences, not an observation of naturally occurring fault onset.
+
+\subsection{Leave-One-Fault-Class-Out and Feature Ablation}
+
+For the supervised baseline only, an additional experiment trains the Random Forest on normal series and two fault labels, then evaluates it on the held-out fault label. The one-class models do not use fault labels during fitting and therefore do not require a corresponding leave-one-class-out training condition.
+
+An exploratory OC-SVM feature-family ablation removes one group at a time: latest concentrations, window means, window standard deviations, slopes, growth, or log-ratio features. Each variant is refitted on normal training windows and calibrated on held-out normal calibration series. The gamma value selected using the complete feature set is held fixed across ablation variants for comparability.
+
+\section{Results}
+
+\subsection{Feasibility of Early Classification}
+
+Before interpreting alarm timing, a Random Forest feasibility experiment evaluates fault--normal separability using features from the first $t$ readings. ROC-AUC is 0.955 at $t=10$, 0.955 at $t=20$, 0.957 at $t=30$, and 0.992 at $t=420$. The high AUC at the first observed window indicates that the labelled series are already highly separable at the earliest evaluated endpoint. Therefore, early first-alarm positions on these labelled series cannot be interpreted as evidence that the model anticipates physical fault onset.
+
+\begin{table}[!t]
+\centering
+\caption{Feasibility ROC-AUC using the first $t$ readings.}
+\label{tab:feasibility}
+\begin{tabular}{rr}
+\toprule
+\textbf{Readings ($t$)} & \textbf{ROC-AUC}\\
+\midrule
+10 & 0.955\\
+20 & 0.955\\
+30 & 0.957\\
+50 & 0.956\\
+100 & 0.952\\
+200 & 0.970\\
+300 & 0.988\\
+420 & 0.992\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Real Labelled Fault-Series Detection}
+
+Table~\ref{tab:main} reports results at the 5\% target series-level false-alarm rate. OC-SVM has an observed false-alarm rate of 5.3\% and detects 8.0\% of held-out fault series. Among the detected fault series, the median first alarm occurs at reading 406.5. The autoencoder detects 7.3\%, Isolation Forest 5.0\%, and the control-limit baseline 1.2\%. The supervised Random Forest detects 87.8\% with a median first alarm at reading 10.0.
+
+\begin{table*}[!t]
+\centering
+\caption{Detection on real labelled fault series at a 5\% target series-level false-alarm rate. Values are means across ten series-level splits.}
+\label{tab:main}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model} & \textbf{Observed FAR} & \textbf{Fault detection rate} & \textbf{Median first alarm (readings)}\\
+\midrule
+OC-SVM & 0.053 & 0.080 & 406.5\\
+Isolation Forest & 0.058 & 0.050 & 411.0\\
+MLP autoencoder & 0.055 & 0.073 & 386.5\\
+Control limit & 0.047 & 0.012 & 386.5\\
+Random Forest (supervised) & 0.052 & 0.878 & 10.0\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The supervised Random Forest is substantially more sensitive on the labelled fault series, but it uses fault-labelled windows during training. Its performance is therefore a supervised reference rather than a like-for-like normal-only detector. Among the one-class methods, OC-SVM has the highest pooled detection rate, although its detection rate remains low in absolute terms. Its median first-alarm reading is late, and it should not be described as demonstrating reliable early warning on the real labelled series.
+
+The observed false-alarm rates are close to, but not identical to, the calibration targets. At target levels of 1\%, 5\%, and 10\%, OC-SVM's observed rates are 0.9\%, 5.3\%, and 10.6\%, respectively. Small deviations are expected because thresholds are estimated on finite calibration samples and then applied to separate test series.
+
+\subsection{Detection by Fault Label}
+
+OC-SVM detection varies across the numeric fault labels. The mean detection rates are 12.2\% for label 2, 10.4\% for label 3, and 4.5\% for label 4. The corresponding median first-alarm readings among detected series are 395.0, 409.0, and 408.5. Because the current analysis does not verify a mapping from numeric labels to named fault mechanisms, these results are reported using the dataset's numeric labels.
+
+\begin{table}[!t]
+\centering
+\caption{OC-SVM detection by numeric fault label at target FAR 5\%.}
+\label{tab:class}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Fault label} & \textbf{Detection rate} & \textbf{Median first alarm}\\
+\midrule
+2 & 0.122 & 395.0\\
+3 & 0.104 & 409.0\\
+4 & 0.045 & 408.5\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Series-Level ROC-AUC}
+
+Using the maximum anomaly score over all 42 windows, OC-SVM obtains a mean series-level ROC-AUC of 0.732. Isolation Forest obtains 0.548, the autoencoder 0.477, and the control-limit baseline 0.339. The supervised Random Forest obtains 0.981. These ranking results provide a threshold-free view of discrimination and should be interpreted alongside the low OC-SVM detection rate at the calibrated operating point.
+
+\begin{table}[!t]
+\centering
+\caption{Series-level ROC-AUC using the maximum score over all windows.}
+\label{tab:auc}
+\begin{tabular}{lc}
+\toprule
+\textbf{Model} & \textbf{ROC-AUC}\\
+\midrule
+OC-SVM & 0.732\\
+Isolation Forest & 0.548\\
+MLP autoencoder & 0.477\\
+Control limit & 0.339\\
+Random Forest (supervised) & 0.981\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Fault-Injection Benchmark}
+
+Table~\ref{tab:injection} summarizes the known-onset injection experiment at the 5\% target series-level false-alarm rate. None of the one-class methods records a pre-onset alarm in the pooled summary. OC-SVM detection increases from 3.7\% at severity 0.25 to 56.2\% at severity 1.5. Its median delay decreases from 243.3 to 51.2 readings. The autoencoder increases from 5.9\% to 92.2\% detection, with median delay decreasing from 194.8 to 21.0 readings. Isolation Forest and the control-limit baseline show comparatively low detection rates across the tested severities.
+
+\begin{table*}[!t]
+\centering
+\caption{Fault-injection results at target FAR 5\%. Delay is measured in readings after the known injected onset.}
+\label{tab:injection}
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Model} & \textbf{Severity} & \textbf{Pre-onset alarm rate} & \textbf{Detection rate} & \textbf{Median delay}\\
+\midrule
+\multirow{4}{*}{OC-SVM}
+& 0.25 & 0.000 & 0.037 & 243.3\\
+& 0.50 & 0.000 & 0.075 & 175.2\\
+& 1.00 & 0.000 & 0.369 & 141.8\\
+& 1.50 & 0.000 & 0.562 & 51.2\\
+\midrule
+\multirow{4}{*}{MLP autoencoder}
+& 0.25 & 0.000 & 0.059 & 194.8\\
+& 0.50 & 0.000 & 0.167 & 137.1\\
+& 1.00 & 0.000 & 0.537 & 56.7\\
+& 1.50 & 0.000 & 0.922 & 21.0\\
+\midrule
+\multirow{4}{*}{Isolation Forest}
+& 0.25 & 0.000 & 0.038 & 245.7\\
+& 0.50 & 0.000 & 0.030 & 252.5\\
+& 1.00 & 0.000 & 0.032 & 258.4\\
+& 1.50 & 0.000 & 0.087 & 235.8\\
+\midrule
+\multirow{4}{*}{Control limit}
+& 0.25 & 0.000 & 0.047 & 234.5\\
+& 0.50 & 0.000 & 0.047 & 234.4\\
+& 1.00 & 0.000 & 0.049 & 230.4\\
+& 1.50 & 0.000 & 0.055 & 212.0\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The injection results indicate that stronger injected signatures are easier to detect, particularly for the autoencoder and OC-SVM. At severity 1.0, OC-SVM's pooled detection rate is 36.9\%; however, class-specific results vary substantially. For numeric fault label 2, OC-SVM detects 99.0\% of injected series with a median delay of 17.9 readings, while its detection rates for labels 3 and 4 are 7.1\% and 4.5\%, respectively. This heterogeneity suggests that the average injection result can conceal strong dependence on the estimated class signature.
+
+\subsection{Paired Comparisons}
+
+Paired Wilcoxon tests compare OC-SVM with the other four models across ten splits, with Holm correction applied separately for detection rate and median first-alarm reading. For detection rate, OC-SVM differs significantly from Isolation Forest (adjusted $p=0.0391$), the control-limit baseline ($p=0.0078$), and Random Forest ($p=0.0078$), but not from the autoencoder ($p=0.5078$). For median first-alarm reading, the OC-SVM comparison with Isolation Forest is not significant ($p=0.1973$); comparisons with the autoencoder, control-limit baseline, and Random Forest have adjusted $p$-values of 0.0391, 0.0234, and 0.0078, respectively. These split-level tests are exploratory and should not be interpreted as broad population-level evidence.
+
+\subsection{Leave-One-Fault-Class-Out Evaluation}
+
+The supervised Random Forest's leave-one-fault-class-out results vary by held-out label. When label 2 is excluded from fault training, its detection rate remains 100.0\%; for label 3 it is 18.2\%, and for label 4 it is 59.9\%. OC-SVM does not use fault labels during training and obtains detection rates of 12.2\%, 10.4\%, and 4.5\% for labels 2, 3, and 4, respectively. The high result for held-out label 2 should be treated cautiously and checked against the label semantics and split-level outputs before drawing a general conclusion about unseen fault classes.
+
+\subsection{Feature-Family Ablation}
+
+The exploratory feature ablation gives the highest OC-SVM detection rate when window standard deviations are removed: 16.5\%, compared with 8.2\% for the complete 23-feature representation. Removing growth gives 8.9\%, removing window means or slopes gives 7.5\%, removing latest concentrations gives 6.6\%, and removing log-ratio features gives 6.4\%. The observed false-alarm rates remain near the 5\% target. Since this is a one-group-at-a-time ablation and gamma is selected on the full feature set then held fixed, the results are descriptive and do not establish a universally optimal feature subset.
+
+\begin{table}[!t]
+\centering
+\caption{OC-SVM feature-family ablation across ten splits.}
+\label{tab:ablation}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Feature condition} & \textbf{Observed FAR} & \textbf{Detection rate}\\
+\midrule
+Without standard deviations & 0.055 & 0.165\\
+Without growth & 0.048 & 0.089\\
+All 23 features & 0.051 & 0.082\\
+Without window means & 0.051 & 0.075\\
+Without slopes & 0.051 & 0.075\\
+Without latest concentrations & 0.052 & 0.066\\
+Without log-ratio features & 0.054 & 0.064\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Detection-Rate Curves}
+
+The detection-rate-versus-time curves are generated for the pooled fault set and each numeric fault label. They show the cumulative proportion of fault series that have triggered an alarm by each window endpoint, using the threshold calibrated on held-out normal series. The notebook exports the figure as \texttt{detection\_rate\_vs\_time.png}. The corresponding threshold-free AUC-versus-time figure is exported as \texttt{auc\_vs\_time.png}. These figures should be copied into the same directory as this \LaTeX{} file before final compilation.
+
+\begin{figure*}[!t]
+\centering
+\IfFileExists{detection_rate_vs_time.png}
+{\includegraphics[width=0.96\textwidth]{detection_rate_vs_time.png}}
+{\fbox{\parbox{0.9\textwidth}{\centering Placeholder: copy \texttt{detection\_rate\_vs\_time.png} from the notebook output folder here.}}}
+\caption{Cumulative detection rate versus the number of readings observed at a 5\% target series-level false-alarm rate.}
+\label{fig:detection}
+\end{figure*}
+
+\begin{figure}[!t]
+\centering
+\IfFileExists{auc_vs_time.png}
+{\includegraphics[width=\columnwidth]{auc_vs_time.png}}
+{\fbox{\parbox{0.9\columnwidth}{\centering Placeholder: copy \texttt{auc\_vs\_time.png} from the notebook output folder here.}}}
+\caption{ROC-AUC versus expanding-window endpoint.}
+\label{fig:auc_time}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\IfFileExists{injection_severity.png}
+{\includegraphics[width=\columnwidth]{injection_severity.png}}
+{\fbox{\parbox{0.9\columnwidth}{\centering Placeholder: copy \texttt{injection\_severity.png} from the notebook output folder here.}}}
+\caption{Fault-injection detection rate and median delay versus injected fault severity.}
+\label{fig:injection}
+\end{figure}
+
+\section{Discussion}
+
+The results provide a qualified assessment of the proposed normal-only OC-SVM approach. On the real labelled fault series, OC-SVM operates close to the target 5\% series-level false-alarm rate but detects only 8.0\% of held-out fault series. Its median first alarm is near the end of the 420-reading sequence. This does not support a claim that OC-SVM reliably detects naturally occurring faults early in this dataset.
+
+The feasibility experiment is important for interpreting this result. A supervised Random Forest achieves ROC-AUC 0.955 using only the first ten readings. Thus, fault and normal labels are already highly separable at the earliest available window. The first alarm position on a labelled fault series is consequently influenced by the dataset's initial class separability and the calibrated score threshold; it is not a measure of time before a physical fault develops. The absence of fault-onset labels prevents that stronger interpretation.
+
+The supervised Random Forest's high detection rate demonstrates the value of labelled fault information under the current split protocol. It does not invalidate the normal-only objective of OC-SVM, because the supervised model has access to fault-labelled training windows. It instead provides a reference for the performance gap between normal-only novelty detection and supervised classification.
+
+The fault-injection experiment provides a complementary result because the onset is known by construction. Both OC-SVM and the autoencoder become more effective as the injected signature grows. The autoencoder performs better than OC-SVM at the stronger severity settings in the pooled results. However, the large variation across numeric fault labels shows that the injected signature is class-dependent. The injection benchmark is therefore evidence about response to the specified synthetic perturbations, not proof of performance on real evolving transformer faults.
+
+The feature ablation suggests that removing window standard deviations improves the observed detection rate in this experiment. One possible interpretation is that dispersion features may add variation that is not useful for the learned normal boundary. However, the ablation does not isolate causal feature importance, and the gamma parameter is held fixed from the complete feature representation. This finding should motivate further testing rather than a definitive feature-selection claim.
+
+\section{Limitations}
+
+Several limitations affect the interpretation and generalizability of this study.
+
+\begin{enumerate}
+    \item \textbf{Fault onset is unavailable for labelled series.} First-alarm readings are measured from the beginning of each sequence, not from the true physical onset. They must not be described as actual detection delays.
+    \item \textbf{Fault injection is simulated.} The injected signatures are estimated from training data and added to held-out normal series using a prescribed ramp. Real faults may evolve differently.
+    \item \textbf{Dataset provenance requires confirmation.} The notebook establishes the dataset name, labels, and file structure, but the available evidence for this draft does not verify whether the measurements are entirely field-collected, simulated, or mixed.
+    \item \textbf{Only the labelled training partition is evaluated.} The separate 900-series test partition is not included in the reported repeated-split results. No independent-test claim is made.
+    \item \textbf{Numeric fault labels are not mapped to mechanisms.} Per-class findings are reported using labels 2, 3, and 4 until their definitions are verified from the dataset documentation.
+    \item \textbf{Sampling interval is unspecified.} Results are reported in readings and cannot be converted to hours or days.
+    \item \textbf{The control-limit baseline is simplified.} It is a robust statistical comparator and not an implementation of the IEEE or IEC standard.
+    \item \textbf{Repeated-split uncertainty is limited.} Ten random splits provide a useful stability check, but the Wilcoxon comparisons are exploratory and do not substitute for external validation.
+    \item \textbf{The ablation is exploratory.} The one-group-at-a-time analysis does not establish independent feature importance or an optimal subset.
+\end{enumerate}
+
+\section{Conclusion}
+
+This study evaluated expanding-window DGA fault detection using an OC-SVM trained only on normal-operation series. At a target series-level false-alarm rate of 5\%, OC-SVM achieved an observed false-alarm rate of 5.3\% and detected 8.0\% of held-out labelled fault series, with a median first alarm at reading 406.5 among detected faults. The supervised Random Forest achieved a substantially higher detection rate, while the autoencoder performed best in the pooled high-severity fault-injection benchmark. The feasibility experiment showed that labelled faults were already highly separable from normal series at the first ten readings, limiting claims of early warning based on the real labelled series.
+
+The findings support using a calibrated series-level alarm protocol and a known-onset injection benchmark to evaluate DGA anomaly detectors, but they do not establish reliable field early-warning performance for OC-SVM. Future work should verify dataset provenance and numeric fault-label definitions, evaluate the separate held-out test partition under a fixed protocol, investigate more realistic fault evolution, and validate the approach on additional time-stamped transformer datasets.
+
+\balance
+\begin{thebibliography}{99}
+
+\bibitem{walker2022}
+C. Walker, A. Al Rashdan, and V. Agarwal, ``Transformer health monitoring using dissolved gas analysis: A technical brief,'' \emph{International Journal of Prognostics and Health Management}, vol. 13, no. 2, 2022, doi: 10.36001/ijphm.2022.v13i2.3141.
+
+\bibitem{ali2023}
+M. S. Ali, A. H. Abu Bakar, A. Omar, A. S. A. Jaafar, and S. H. Mohamed, ``Conventional methods of dissolved gas analysis using oil-immersed power transformer for fault diagnosis: A review,'' \emph{Electric Power Systems Research}, vol. 216, Art. no. 109064, 2023, doi: 10.1016/j.epsr.2022.109064.
+
+\bibitem{ieee2019}
+IEEE, \emph{IEEE Guide for the Interpretation of Gases Generated in Mineral Oil-Immersed Transformers}, IEEE Std C57.104-2019, 2019.
+
+\bibitem{katser2024}
+Y. Katser, ``Power Transformers FDD and RUL,'' Kaggle Dataset, 2024, doi: 10.34740/KAGGLE/DSV/9296666.
+
+\bibitem{scholkopf2001}
+B. Schölkopf, J. C. Platt, J. Shawe-Taylor, A. J. Smola, and R. C. Williamson, ``Estimating the support of a high-dimensional distribution,'' \emph{Neural Computation}, vol. 13, no. 7, pp. 1443--1471, 2001, doi: 10.1162/089976601750264965.
+
+\bibitem{liu2008}
+F. T. Liu, K. M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \emph{Proc. 8th IEEE International Conference on Data Mining}, 2008, pp. 413--422, doi: 10.1109/ICDM.2008.17.
+
+\end{thebibliography}
+
+\end{document}
