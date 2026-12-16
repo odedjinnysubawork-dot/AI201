@@ -16,11 +16,18 @@
 \title{Does Genetic Algorithm Feature Selection Improve Cross-Hospital Generalization of SVM and Naive Bayes Classifiers for Tuberculosis Detection in Chest X-rays?}
 
 \author{
-\IEEEauthorblockN{Author Name}
+\IEEEauthorblockN{OdeDjinn Caezar Suba}
 \IEEEauthorblockA{
-\textit{Department / Program, Institution}\\
-City, Country\\
-email@institution.edu
+\textit{University of the Philippines Diliman}\\
+Quezon City, Philippines\\
+oysuba@up.edu.ph
+}
+\and
+\IEEEauthorblockN{Memeg Umaming}
+\IEEEauthorblockA{
+\textit{University of the Philippines Diliman}\\
+Quezon City, Philippines\\
+mumaming@up.edu.ph
 }
 }
 
@@ -93,9 +100,9 @@ The two datasets differ in collection site and imaging characteristics, making t
 
 \subsection{Image Preprocessing}
 
-All images are processed through a separate standardized pipeline. Images are converted to grayscale using luminance conversion and resized to fit within a $224 \times 224$ canvas. The original aspect ratio is preserved; unused regions are filled using symmetric padding rather than stretching the image. Pixel values are clipped to $[0,1]$, normalized per image using min--max normalization, and enhanced using contrast-limited adaptive histogram equalization (CLAHE) with a clip limit of 0.02.
+All images are passed through the same standardization function. Images are converted to grayscale using luminance conversion, and any image not already of size $224 \times 224$ is resized to fit within a $224 \times 224$ canvas with its aspect ratio preserved; unused regions are filled using symmetric padding rather than stretching the image. In practice, 772 of the 800 images had already been resized to $224 \times 224$ in an earlier preparation step and therefore passed through this function unchanged, whereas the remaining 28 images (all Shenzhen normal images) were resized from their original dimensions by the padding procedure above. Pixel values are clipped to $[0,1]$, normalized per image using min--max normalization, and enhanced using contrast-limited adaptive histogram equalization (CLAHE) with a clip limit of 0.02.
 
-This standardized pipeline was used because a small number of Shenzhen images had dimensions different from the predominant $224 \times 224$ input size. Applying the same procedure to all images avoids mixing feature vectors extracted from differently sized inputs.
+The function was applied because a small number of Shenzhen images had dimensions different from the predominant $224 \times 224$ input size, which would otherwise mix feature vectors extracted from differently sized inputs. Because the 28 re-processed images belong to a single class and hospital, a residual preprocessing difference cannot be fully excluded (Section~\ref{sec:limits}).
 
 \subsection{Handcrafted Feature Extraction}
 
@@ -110,7 +117,7 @@ The image is cropped to its central region, excluding the outer 8\% vertically a
 
 \subsection{Classifiers and Feature-Selection Conditions}
 
-Two classifiers are evaluated: an RBF-kernel SVM and Gaussian NB. Feature scaling is performed using a standard scaler inside the model pipeline. Hyperparameters are selected by grid search using stratified five-fold cross-validation on the training portion only.
+Two classifiers are evaluated: an RBF-kernel SVM with balanced class weights and Gaussian NB. Feature scaling is performed using a standard scaler inside the model pipeline. Hyperparameters are selected by grid search using stratified five-fold cross-validation on the training portion only.
 
 For SVM, the search considers $C \in \{0.1,1,10,100\}$ and $\gamma \in \{\text{scale},0.003,0.03\}$. For Gaussian NB, the variance-smoothing parameter is selected from $\{10^{-9},10^{-7},10^{-5},10^{-3},10^{-1}\}$.
 
@@ -230,7 +237,7 @@ In the reverse direction, GA increases NB AUC from 0.591 to 0.629, while random 
 \end{tabular}
 \end{table*}
 
-The threshold-based metrics reveal an important distinction between ranking and classification. In the Shenzhen-to-Montgomery direction, all three NB configurations have zero sensitivity at the transferred threshold. Their high specificity indicates that nearly all test images are classified as normal, including the TB-positive images. The NB AUC values above 0.5 therefore do not translate into a useful operating point at the selected threshold. SVM also shows poor transfer in this direction, particularly for the GA subset, which has sensitivity of 0.063 despite specificity of 0.904.
+The threshold-based metrics reveal an important distinction between ranking and classification. In the Shenzhen-to-Montgomery direction, all three NB configurations have zero sensitivity at the transferred threshold. Their high specificity indicates that nearly all test images are classified as normal, including the TB-positive images. The NB AUC values above 0.5 therefore do not translate into a useful operating point at the selected threshold. SVM also shows poor transfer in this direction: its AUC is below 0.5 (0.464 for all features and 0.423 for GA), meaning that the source-hospital decision function ranks target-hospital images in roughly inverted order. The GA subset has sensitivity of 0.063 despite specificity of 0.904.
 
 In the Montgomery-to-Shenzhen direction, all-feature SVM has very high sensitivity (0.999) but very low specificity (0.058), meaning that it classifies most images as TB-positive. GA changes this operating behavior, increasing specificity to 0.445 but lowering sensitivity to 0.769. These results show why AUC and threshold-based metrics should be reported together.
 
@@ -333,6 +340,7 @@ The feature-stability analysis provides another explanation for the inconsistent
 The random-subset control is important in this interpretation. GA does not consistently outperform a random subset of the same size. In particular, random features outperform GA for SVM in the Shenzhen-to-Montgomery transfer. This result indicates that reducing the number of features is not, by itself, sufficient to improve transfer, and that the GA search objective based on source-domain cross-validation does not necessarily identify the most transferable subset.
 
 \section{Limitations}
+\label{sec:limits}
 
 Several limitations should be considered when interpreting the findings.
 
@@ -343,6 +351,7 @@ Several limitations should be considered when interpreting the findings.
     \item \textbf{Bootstrap uncertainty is conditional on fitted runs.} The paired bootstrap resamples test images after averaging predictions across seeds. It does not fully incorporate variation from retraining the GA and classifiers.
     \item \textbf{The calibration analysis is supplementary.} It focuses on NB and does not establish that calibration methods would behave similarly for SVM or on other hospitals.
     \item \textbf{Handcrafted features may omit spatial and anatomical context.} The 64 descriptors summarize regional intensity and texture but do not explicitly segment lung fields or distinguish all relevant anatomical structures.
+    \item \textbf{Preprocessing is not fully uniform.} Of the 800 images, 772 were resized to $224 \times 224$ in an earlier preparation step, while 28 Shenzhen normal images were resized with aspect-preserving padding in the reported pipeline. The effect of this difference on the extracted texture features was not measured.
     \item \textbf{No clinical validation is performed.} The models are research prototypes evaluated on public datasets and must not be used as stand-alone diagnostic systems.
 \end{enumerate}
 
